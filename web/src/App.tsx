@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { useT } from './i18n';
 import { usePrefs } from './state/prefs';
 import { useUi } from './state/ui';
@@ -11,6 +12,13 @@ import { SaveRequestHost } from './native/NativeViews';
 import { MasterPromptHost } from './components/MasterPrompt';
 import { ShareViewer, isShareViewer } from './views/ShareViewer';
 import { AlertViewer, isAlertViewer } from './views/AlertViewer';
+
+/** Android WebView 140+ draws the page behind the system bars (viewport-fit=cover); older ones get a strip
+ * kept clear by Capacitor. Same rule as Capacitor's SystemBars. */
+function drawsBehindStatusBar() {
+  const chrome = /Chrome\/(\d+)/.exec(navigator.userAgent);
+  return chrome !== null && Number(chrome[1]) >= 140;
+}
 
 function useDocumentPrefs() {
   const lang = usePrefs((p) => p.lang);
@@ -29,6 +37,12 @@ function useDocumentPrefs() {
     const resolved = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
     root.dataset.theme = resolved;
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolved === 'dark' ? '#0E2830' : '#EEF2F3');
+    if (isNativeApp()) {
+      // Behind the status bar is the app itself, so its clock and icons follow the app's theme. Otherwise
+      // Android keeps a strip in the phone's own colours there, and the phone's own style stays.
+      const style = !drawsBehindStatusBar() ? SystemBarsStyle.Default : resolved === 'dark' ? SystemBarsStyle.Dark : SystemBarsStyle.Light;
+      void SystemBars.setStyle({ style }).catch(() => undefined);
+    }
   }, [lang, theme, systemDark]);
 }
 
