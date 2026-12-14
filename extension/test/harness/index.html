@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Router admin (test page)</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #eef1f4; margin: 0; display: grid; place-items: center; min-height: 100vh; }
+  form, .done { background: #fff; padding: 28px; border-radius: 10px; width: 320px; box-shadow: 0 4px 18px rgba(0,0,0,.08); }
+  h1 { font-size: 18px; margin: 0 0 18px; }
+  label { display: block; font-size: 13px; margin: 12px 0 4px; color: #444; }
+  input { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #c8cdd3; border-radius: 6px; font-size: 14px; }
+  button { margin-top: 18px; width: 100%; padding: 10px; border: 0; border-radius: 6px; background: #2f6fde; color: #fff; font-size: 14px; }
+  #log { position: fixed; bottom: 8px; left: 8px; font: 11px ui-monospace, monospace; color: #555; white-space: pre; }
+</style>
+<script src="mock.js"></script>
+</head>
+<body>
+  <form id="f">
+    <h1>Router admin</h1>
+    <label for="u">Username</label>
+    <input id="u" name="username" autocomplete="username">
+    <label for="p">Password</label>
+    <input id="p" name="password" type="password" autocomplete="current-password">
+    <button type="submit">Log in</button>
+  </form>
+  <div id="log"></div>
+  <script>
+    // ?slow=3000: the sign-in takes that long, like a web app waiting for its server.
+    const slow = Number(new URLSearchParams(location.search).get('slow') || 0);
+    document.getElementById('f').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const form = e.target;
+      setTimeout(() => {
+        const done = document.createElement('div');
+        done.className = 'done';
+        done.textContent = 'Logged in.';
+        form.replaceWith(done);
+      }, slow);
+    });
+  </script>
+  <script src="/content.js"></script>
+</body>
+</html>

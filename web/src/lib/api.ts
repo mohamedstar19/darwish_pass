@@ -1,0 +1,179 @@
+import type { KdfParams } from '../crypto/vault-crypto';
+import type { RawRecord } from '../types';
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    /** Extra text from the server, e.g. why a licence key was refused. */
+    public detail: string | null = null,
+  ) {
+    super(code);
+  }
+}
+
+export interface PublicUser {
+  id: string;
+  email: string;
+  name: string;
+  createdAt: number;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: PublicUser;
+  kdf: KdfParams;
+  protectedKey: string;
+  /** Returned after a WhatsApp code when the device asked to be remembered. */
+  trustToken?: string;
+}
+
+/** Sign-in needs a WhatsApp code first. */
+export interface OtpChallenge {
+  otpRequired: true;
+  challenge: string;
+  phoneHint: string;
+  expiresIn: number;
+}
+
+export interface OtpInfo {
+  available: boolean;
+  enabled: boolean;
+  phoneHint: string | null;
+}
+
+export interface Subscription {
+  state: 'off' | 'unknown' | 'trial' | 'active' | 'expired';
+  until?: number | null;
+  reason?: string | null;
+  hasKey?: boolean;
+  subscribeUrl?: string | null;
+}
+
+export interface SyncResponse {
+  user: PublicUser;
+  kdf: KdfParams;
+  protectedKey: string;
+  otp?: OtpInfo;
+  subscription?: Subscription;
+  records: RawRecord[];
+  serverTime: number;
+}
+
+export interface SessionInfo {
+  id: string;
+  device: string;
+  ip: string;
+  createdAt: number;
+  lastSeen: number;
+}
+
+export interface ShareRow {
+  id: string;
+  createdAt: number;
+  expiresAt: number;
+  viewsLeft: number;
+}
+
+let token: string | null = null;
+let baseUrl = '';
+export function setToken(t: string | null) {
+  token = t;
+}
+/** '' for the web app (same origin); the extension sets the server URL. */
+export function setBaseUrl(url: string) {
+  baseUrl = url.replace(/\/+$/, '');
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(baseUrl + path, {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+    });
+  } catch {
+    throw new ApiError(0, 'offline');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? 'error', typeof data?.reason === 'string' ? data.reason : null);
+  return data as T;
+}
+
+let deviceSuffix = '';
+export function setDeviceSuffix(s: string) {
+  deviceSuffix = s;
+}
+let fixedDeviceName = '';
+/** The native app names itself instead of guessing from the user agent. */
+export function setDeviceName(name: string) {
+  fixedDeviceName = name;
+}
+
+export function deviceName(): string {
+  if (fixedDeviceName) return fixedDeviceName;
+  const ua = navigator.userAgent;
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Device';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
+  const standalone =
+    typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches ? ' (app)' : '';
+  return `${browser} · ${os}${standalone}${deviceSuffix}`;
+}
+
+export const api = {
+  health: () =>
+    call<{ ok: boolean; registration: string; features?: { otp: boolean; subscriptions: boolean } }>('GET', '/api/health'),
+  prelogin: (email: string) => call<{ kdf: KdfParams }>('POST', '/api/auth/prelogin', { email }),
+  register: (body: {
+    email: string;
+    name: string;
+    kdf: KdfParams;
+    authKey: string;
+    protectedKey: string;
+    recoveryAuthKey: string;
+    recoveryKey: string;
+  }) => call<AuthResponse>('POST', '/api/auth/register', { ...body, device: deviceName() }),
+  login: (email: string, authKey: string, trustToken?: string | null, lang?: string) =>
+    call<AuthResponse | OtpChallenge>('POST', '/api/auth/login', { email, authKey, trustToken: trustToken || undefined, lang, device: deviceName() }),
+  loginOtp: (challenge: string, code: string, trust: boolean) =>
+    call<AuthResponse>('POST', '/api/auth/login/otp', { challenge, code, trust, device: deviceName() }),
+  resendOtp: (challenge: string, lang?: string) => call<{ expiresIn: number }>('POST', '/api/auth/otp/resend', { challenge, lang }),
+  addPhone: (phone: string, lang?: string) =>
+    call<{ challenge: string; phoneHint: string; expiresIn: number }>('POST', '/api/account/phone', { phone, lang }),
+  verifyPhone: (challenge: string, code: string) =>
+    call<{ otp: OtpInfo; trustToken: string }>('POST', '/api/account/phone/verify', { challenge, code, device: deviceName() }),
+  disableOtp: (authKey: string) => call<{ otp: OtpInfo }>('POST', '/api/account/otp/disable', { authKey }),
+  subscription: () => call<{ subscription: Subscription }>('GET', '/api/account/subscription'),
+  activateLicense: (licenseKey: string) => call<{ subscription: Subscription }>('POST', '/api/account/subscription', { licenseKey }),
+  logout: () => call<{ ok: boolean }>('POST', '/api/auth/logout'),
+  recoverStart: (email: string, recoveryAuthKey: string) =>
+    call<{ recoveryKey: string }>('POST', '/api/auth/recover/start', { email, recoveryAuthKey }),
+  recoverFinish: (body: { email: string; recoveryAuthKey: string; kdf: KdfParams; authKey: string; protectedKey: string }) =>
+    call<AuthResponse>('POST', '/api/auth/recover/finish', { ...body, device: deviceName() }),
+  sync: () => call<SyncResponse>('GET', '/api/sync'),
+  putRecord: (kind: RawRecord['kind'], id: string, data: string, baseRevision: number) =>
+    call<{ revision: number; updatedAt: number }>('PUT', `/api/records/${kind}/${encodeURIComponent(id)}`, { data, baseRevision }),
+  deleteRecord: (kind: RawRecord['kind'], id: string) =>
+    call<{ ok: boolean }>('DELETE', `/api/records/${kind}/${encodeURIComponent(id)}`),
+  changePassword: (body: { authKey: string; newAuthKey: string; kdf: KdfParams; protectedKey: string }) =>
+    call<{ ok: boolean; kdf: KdfParams; protectedKey: string }>('POST', '/api/account/password', body),
+  rotateRecovery: (body: { authKey: string; recoveryAuthKey: string; recoveryKey: string }) =>
+    call<{ ok: boolean }>('POST', '/api/account/recovery', body),
+  updateProfile: (name: string) => call<{ user: PublicUser }>('PATCH', '/api/account', { name }),
+  deleteAccount: (authKey: string) => call<{ ok: boolean }>('POST', '/api/account/delete', { authKey }),
+  createShare: (body: { data: string; meta: string; expiresIn: number; maxViews: number }) =>
+    call<ShareRow & { meta?: undefined }>('POST', '/api/shares', body),
+  shares: () => call<{ shares: (ShareRow & { meta: string })[] }>('GET', '/api/shares'),
+  revokeShare: (id: string) => call<{ ok: boolean }>('DELETE', `/api/shares/${encodeURIComponent(id)}`),
+  peekShare: (id: string) => call<{ expiresAt: number; viewsLeft: number }>('GET', `/api/shares/${encodeURIComponent(id)}`),
+  openShare: (id: string) => call<{ data: string; expiresAt: number; viewsLeft: number }>('POST', `/api/shares/${encodeURIComponent(id)}/open`),
+  sessions: () => call<{ current: string; sessions: SessionInfo[] }>('GET', '/api/sessions'),
+  revokeSession: (id: string) => call<{ ok: boolean }>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
+};
+
+export const isOtpChallenge = (r: AuthResponse | OtpChallenge): r is OtpChallenge => 'otpRequired' in r && r.otpRequired === true;

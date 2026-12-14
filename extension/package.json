@@ -1,0 +1,15 @@
+{
+  "name": "extension",
+  "version": "0.1.5",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test test/background.test.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "latest",
+    "esbuild": "latest"
+  }
+}

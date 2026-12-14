@@ -1,0 +1,22 @@
+{
+  "name": "darwish-pass-manager",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Darwish Pass — self-hosted, zero-knowledge password manager (web + PWA).",
+  "workspaces": [
+    "server",
+    "web",
+    "extension",
+    "mobile"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build -w web && npm run build -w extension && node site/build.mjs",
+    "start": "npm run start -w server",
+    "test": "npm test -w server && npm test -w web && npm test -w extension"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

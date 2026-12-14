@@ -1,0 +1,19 @@
+{
+  "name": "mobile",
+  "version": "0.2.1",
+  "private": true,
+  "description": "Darwish Pass for Android: the web vault in a native shell, plus an Android autofill service.",
+  "scripts": {
+    "sync": "npm run build:app -w web && cap sync android",
+    "apk": "npm run sync && node scripts/gradle.mjs assembleDebug",
+    "apk:release": "npm run sync && node scripts/gradle.mjs assembleRelease",
+    "open": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.0",
+    "@capacitor/core": "9.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.0"
+  }
+}

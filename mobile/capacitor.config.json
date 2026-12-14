@@ -1,0 +1,10 @@
+{
+  "appId": "com.darwishtech.pass",
+  "appName": "Darwish Pass",
+  "webDir": "../web/dist-app",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

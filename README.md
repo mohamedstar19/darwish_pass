@@ -1,0 +1,168 @@
+# Darwish Pass
+
+A self-hosted password manager: a web app that installs as a phone app (PWA), plus a Chrome/Edge extension for autofill. Arabic and English, light and dark.
+
+**Every entry keeps its own password.** Ten routers that all use `admin` are ten separate entries, each with its own password and a location tag (Clinic, Home, Pharmacy…). Nothing is merged or overwritten because a username matches:
+
+- Saving an entry with a username that already exists at the same address shows the existing entries. You still get a new entry.
+- Importing a CSV keeps rows with the same username and a different password as separate entries. Only exact duplicates (same address, username and password) are skipped.
+- When the extension sees a new password for a username you already have, it asks: **save as a new entry**, or **update** one entry that you choose. Nothing is updated unless you pick it.
+- When several entries match a page, the extension lists all of them with their tags, and you pick one.
+
+## What's inside
+
+| Folder | What it is |
+| --- | --- |
+| `server/` | Node + Fastify API with SQLite (`node:sqlite`). It stores only encrypted records, and serves the landing site at `/` and the web app at `/app/`. |
+| `site/` | The public landing page (Arabic and English). `site/build.mjs` copies fonts and icons and packs the extension zip. |
+| `web/` | React app (PWA): vault, editor, generator, security report, import/export, settings. |
+| `extension/` | Chrome/Edge extension (Manifest V3): fills in passwords, saves them, generates passwords. |
+| `mobile/` | Android app: the web vault packed with Capacitor, plus an Android autofill service (`mobile/android/app/src/main/java/com/darwishtech/pass/autofill/`). |
+
+Features:
+
+- Entry types: website login, device/router (host, port, model, MAC), Wi-Fi, secure note, card. Every type has a location/client tag, custom fields and a 2FA (TOTP) code.
+- Password generator: presets for websites, routers (starts with a letter, no confusable characters), Wi-Fi and maximum strength. Also passphrases and PINs. It keeps a history of generated passwords.
+- Security report: weak, reused and old passwords, look-alike entries that need a tag, devices still on factory passwords (admin/admin, the username as password…), sign-in pages without HTTPS, passwords past their change reminder, and cards that end soon. A breach check runs through Have I Been Pwned using k-anonymity, so only 5 characters of a hash leave the device.
+- Secure share links: send one entry to someone who doesn't use Darwish Pass. The entry is encrypted in the browser with a key that sits only in the link's `#` part, which browsers never send to a server. You choose how long the link lasts (1 hour to 30 days) and how many times it opens (1 to 100); after that the server deletes it. Send it on WhatsApp in one tap, see your open links in Settings and cancel any of them.
+- Wi-Fi QR code: guests scan it with the phone camera to join the network.
+- Handover sheet: a printable page with every Wi-Fi network, device and login under one location/client tag (Wi-Fi QR codes included). Made for handing a site over to a client or a colleague.
+- Protected entries: ask for the master password again before showing, copying, editing or sharing an entry. The extension asks too, the page's own fill list sends you to the popup, and Android autofill leaves these entries out.
+- Change reminders: every 30, 90, 180 or 365 days per entry, shown in the entry and in the security report.
+- Password history for every entry (last 15 passwords).
+- Import from Google Password Manager, Bitwarden, LastPass, Firefox or any CSV. Export to CSV or to an encrypted backup file.
+- Auto-lock, clipboard auto-clear, trash with a 30-day restore, a list of signed-in devices that you can revoke one by one, and a recovery code.
+- Works offline from an encrypted local copy.
+
+## Security model
+
+- The master password never leaves the device. Argon2id (64 MiB, 3 passes) turns it into a key, and HKDF splits that into a login key and an encryption key.
+- A random 256-bit vault key encrypts every record with AES-256-GCM. The server stores only ciphertext and a scrypt hash of the login key.
+- The recovery code (shown once when you create the account) can also unwrap the vault key. Without the master password or the recovery code, the data cannot be read, by the server or by anyone.
+- The extension keeps the unlocked key only in memory and in `chrome.storage.session` (RAM, cleared when the browser closes). A page gets a password only after you pick an entry, and only if that entry belongs to that page's address. Router/IP entries must match host and port exactly.
+
+## Development
+
+Requires Node 22.5 or newer.
+
+```powershell
+npm install
+```
+
+```powershell
+npm run dev:server
+```
+
+```powershell
+npm run dev:web
+```
+
+The web dev server proxies `/api` to the API on port 3060.
+
+```powershell
+npm test
+```
+
+`npm test` runs the server API tests, the web unit tests (crypto, generator, TOTP RFC vectors, same-username rules, import) and the extension tests. The extension tests run the real background worker against a real server.
+
+```powershell
+npm run build
+```
+
+`npm run build` writes `web/dist` (the vault, served at `/app/`), `extension/dist`, and the generated files in `site/` (fonts, icons, `downloads/darwish-pass-extension.zip`).
+
+`extension/test/browser-check.mjs` loads the built extension into a real Chromium or Edge and signs in from its popup against a server with a made-up account (the comment at its top says how to run it). Run it after changing the manifest or the crypto: browser rules such as the extension's Content Security Policy only show up there.
+
+To try the extension's in-page UI without installing it, run `node extension/test/harness-server.mjs` and open `http://127.0.0.1:3061/` (login page) or `/popup`. The page uses a mocked background.
+
+## Android app
+
+The app is the same vault (built with `vite build --mode app`, talking to `https://pass.darwish-tech.com`; change it with `VITE_API_BASE`) plus an Android autofill service:
+
+- **Fill:** under a sign-in field in any app or in a browser, Android shows "Unlock Darwish Pass". After the fingerprint or screen lock it lists every entry for that app or site. Entries with the same username stay separate, each with its own password. "Search Darwish Pass…" lets you pick any entry and remember it for that app.
+- **Save:** after you type a password somewhere, Android offers "Save to Darwish Pass". The vault then asks: save as a new entry, or update one of the entries with that username. It never overwrites one by itself.
+- **The phone's copy:** turning on autofill in Settings stores the sign-in entries on the phone, encrypted with a key in the Android Keystore that opens only after the fingerprint or screen lock. Turning it off (or signing out) deletes it. Websites are matched only inside known browsers; inside other apps the match is by package name.
+
+Build (needs Android Studio's JDK and SDK; `mobile/scripts/gradle.mjs` finds them):
+
+```
+npm run sync -w mobile     # build the app copy of the vault and copy it into Android
+npm run apk -w mobile      # debug APK: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+A release build needs your signing key. Create it once and keep the file and its passwords safe: without them you cannot ship updates.
+
+```
+keytool -genkeypair -v -keystore C:/keys/darwish-pass.jks -alias darwish-pass -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Then write `mobile/android/keystore.properties` (never commit it) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`, and run `npm run apk:release -w mobile`. The APK is at `mobile/android/app/build/outputs/apk/release/app-release.apk`.
+
+Chrome on Android uses another app's autofill only after you turn it on: Chrome → Settings → Autofill services → "Autofill using another service", then restart Chrome.
+
+The API accepts the app's origin (`https://localhost`) through `APP_ORIGINS` (default `https://localhost`).
+
+## Install the extension (Chrome or Edge)
+
+1. Run `npm run build`.
+2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
+3. Click **Load unpacked** and choose the `extension/dist` folder.
+4. Click the Darwish Pass icon and sign in with your email and master password. The server address is built in: `https://pass.darwish-tech.com`, or `DP_SERVER=https://… npm run build -w extension` for another server.
+5. Sign in to a website. The extension asks whether to save the password, also while the vault is locked or before you have signed in to the extension (it waits five minutes for you to unlock). It can't tell a sign-in on some sites: there, use **Add a login for this site** in the extension's window.
+
+## Deploy on your own server
+
+It runs under PM2 on a Linux server, published through a Cloudflare Tunnel (or any reverse proxy that handles HTTPS).
+
+1. Check that port 3060 is still free. If it is taken, pick another port and change `PORT` in `ecosystem.config.cjs`.
+
+   ```bash
+   ss -ltn | grep ':3060 '
+   pm2 jlist | grep -o '"PORT":"\?[0-9]*' | sort -u
+   ```
+
+2. Copy the project to the server, for example to `~/darwish-pass` (git or rsync, without `node_modules`), then install and build:
+
+   ```bash
+   cd ~/darwish-pass
+   node -v
+   npm ci
+   npm run build -w web
+   ```
+
+   If `node -v` shows a version below 22.13, uncomment `node_args: '--experimental-sqlite'` in `ecosystem.config.cjs`.
+
+3. Start it and save the process list:
+
+   ```bash
+   pm2 start ecosystem.config.cjs
+   pm2 save
+   curl -s http://127.0.0.1:3060/api/health
+   ```
+
+4. In the Cloudflare dashboard, go to Networking → Tunnels → your tunnel → Routes → Published application. Add `pass.darwish-tech.com` → `http://localhost:3060`. Point it at the app's own port, not at another web server on port 80.
+5. Open `https://pass.darwish-tech.com/app/` and create your account. Save the recovery kit somewhere safe.
+6. Close sign-ups: set `REGISTRATION: 'closed'` in `ecosystem.config.cjs`, then:
+
+   ```bash
+   pm2 restart darwish-pass --update-env
+   pm2 save
+   ```
+
+If the new subdomain does not resolve from the LAN right away, test it with `curl --resolve pass.darwish-tech.com:443:<IP from 8.8.8.8> https://pass.darwish-tech.com/api/health` before you assume the route is broken.
+
+Data lives in `server/data/`: `vault.db` holds encrypted records, and `server-secret` holds a random key used to hide whether an email has an account. Back up the whole folder, for example to a NAS.
+
+On a phone, open `/app/` and tap **Install app** (Android, or Chrome/Edge on desktop). On iPhone, tap Share, then **Add to Home Screen**.
+
+**Updating the live copy:** run `npm run build` locally, then copy `server/`, `web/dist/`, `site/` and the root files to `~/darwish-pass` on the server (never `server/data/`), and run `pm2 restart darwish-pass`.
+
+## Roadmap
+
+- **iPhone autofill.** A Credential Provider extension, with the same rule as Android: one entry per password, and you choose which entry to update.
+- **Play Store release** of the Android app (release signing key, store listing).
+- **Firefox extension.** Same code, with a Firefox-specific manifest.
+- Two-step sign-in for the account itself (TOTP), on top of the master password.
+- A WhatsApp alert for a new sign-in. This needs a "send a message" call in darwish-otp, which today only sends and checks codes.
+- Sharing entries with family or staff (per-entry keys encrypted to each person's public key).
+- Passkeys support.

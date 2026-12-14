@@ -1,0 +1,724 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import Fastify from 'fastify';
+import fastifyStatic from '@fastify/static';
+import { createHash, createHmac } from 'node:crypto';
+import { openDb, tx } from './db.js';
+import { licensorClient, normalizePhone, otpClient, phoneHint } from './integrations.js';
+import {
+  HttpError,
+  RateLimiter,
+  cleanText,
+  fakeKdf,
+  hashSecret,
+  newId,
+  newToken,
+  normalizeEmail,
+  sha256,
+  validateKdf,
+  verifySecret,
+} from './security.js';
+
+const KINDS = { item: 256 * 1024, folder: 4 * 1024, settings: 1024 * 1024 };
+const RECORD_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_RECORDS = 50_000;
+const DAY = 24 * 60 * 60 * 1000;
+
+function cipherText(value, field, max = 2048) {
+  if (typeof value !== 'string' || !value.startsWith('v1.') || value.length > max) {
+    throw new HttpError(400, 'invalid_' + field);
+  }
+  return value;
+}
+
+export function buildApp(config) {
+  const app = Fastify({
+    logger: config.logger === false ? false : { level: config.logger },
+    bodyLimit: 4 * 1024 * 1024,
+    trustProxy: config.trustProxy,
+  });
+  const db = openDb(config.dbFile);
+  const limiter = new RateLimiter();
+  app.addHook('onClose', async () => {
+    limiter.close();
+    db.close();
+  });
+
+  const clientIp = (req) => (config.trustProxy && req.headers['cf-connecting-ip']) || req.ip || '';
+
+  function limit(req, name, max, windowMs, extra = '') {
+    if (!limiter.hit(`${name}:${clientIp(req)}:${extra}`, max, windowMs)) {
+      throw new HttpError(429, 'too_many_requests');
+    }
+  }
+
+  // ---------- the Android app and the browser extension ----------
+  // The app's pages are served from https://localhost inside the phone, so the API answers that
+  // origin too. So does a browser extension (chrome-extension://<id>, Chrome and Edge): it needs
+  // this when the user limits its site access to "on click". Sign-in is a bearer token, never a
+  // cookie, so no other site or extension can act as the user, and web pages can't claim these origins.
+  const appOrigins = new Set(config.appOrigins ?? []);
+  const EXTENSION_ORIGIN = /^chrome-extension:\/\/[a-p]{32}$/;
+  app.addHook('onRequest', async (req, reply) => {
+    const origin = req.headers.origin;
+    if (!origin || !(appOrigins.has(origin) || EXTENSION_ORIGIN.test(origin)) || !req.url.startsWith('/api/')) return;
+    reply.header('Access-Control-Allow-Origin', origin);
+    reply.header('Vary', 'Origin');
+    if (req.method === 'OPTIONS') {
+      reply.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE');
+      reply.header('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      reply.header('Access-Control-Max-Age', '600');
+      return reply.status(204).send();
+    }
+  });
+
+  // ---------- security headers ----------
+  app.addHook('onSend', async (req, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Cross-Origin-Opener-Policy', 'same-origin');
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+    reply.header(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "script-src 'self' 'wasm-unsafe-eval'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self'",
+        "connect-src 'self' https://api.pwnedpasswords.com",
+        "worker-src 'self'",
+        "manifest-src 'self'",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+      ].join('; '),
+    );
+    if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
+    return payload;
+  });
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof HttpError) {
+      return reply.status(err.status).send({ error: err.code });
+    }
+    if (err.validation || err.statusCode === 400 || err.code === 'FST_ERR_CTP_INVALID_JSON_BODY') {
+      return reply.status(400).send({ error: 'bad_request' });
+    }
+    if (err.statusCode === 413) return reply.status(413).send({ error: 'too_large' });
+    req.log.error(err);
+    return reply.status(500).send({ error: 'server_error' });
+  });
+
+  // ---------- statements ----------
+  const q = {
+    userByEmail: db.prepare('SELECT * FROM users WHERE email = ?'),
+    userById: db.prepare('SELECT * FROM users WHERE id = ?'),
+    insertUser: db.prepare(
+      `INSERT INTO users (id, email, name, kdf, auth_hash, protected_key, recovery_hash, recovery_key, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ),
+    updateMaster: db.prepare(
+      'UPDATE users SET kdf = ?, auth_hash = ?, protected_key = ?, updated_at = ? WHERE id = ?',
+    ),
+    updateRecovery: db.prepare('UPDATE users SET recovery_hash = ?, recovery_key = ?, updated_at = ? WHERE id = ?'),
+    updateName: db.prepare('UPDATE users SET name = ?, updated_at = ? WHERE id = ?'),
+    deleteUser: db.prepare('DELETE FROM users WHERE id = ?'),
+    insertSession: db.prepare(
+      `INSERT INTO sessions (id, user_id, token_hash, device, ip, created_at, last_seen, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ),
+    sessionByToken: db.prepare('SELECT * FROM sessions WHERE token_hash = ?'),
+    touchSession: db.prepare('UPDATE sessions SET last_seen = ?, expires_at = ?, ip = ? WHERE id = ?'),
+    listSessions: db.prepare(
+      'SELECT id, device, ip, created_at, last_seen FROM sessions WHERE user_id = ? ORDER BY last_seen DESC',
+    ),
+    deleteSession: db.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?'),
+    deleteOtherSessions: db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?'),
+    deleteAllSessions: db.prepare('DELETE FROM sessions WHERE user_id = ?'),
+    purgeSessions: db.prepare('DELETE FROM sessions WHERE expires_at < ?'),
+    listRecords: db.prepare('SELECT kind, id, data, revision, updated_at FROM records WHERE user_id = ?'),
+    getRecord: db.prepare('SELECT revision FROM records WHERE user_id = ? AND kind = ? AND id = ?'),
+    countRecords: db.prepare('SELECT COUNT(*) AS n FROM records WHERE user_id = ?'),
+    insertRecord: db.prepare(
+      'INSERT INTO records (user_id, kind, id, data, revision, updated_at) VALUES (?, ?, ?, ?, 1, ?)',
+    ),
+    updateRecord: db.prepare(
+      'UPDATE records SET data = ?, revision = revision + 1, updated_at = ? WHERE user_id = ? AND kind = ? AND id = ?',
+    ),
+    deleteRecord: db.prepare('DELETE FROM records WHERE user_id = ? AND kind = ? AND id = ?'),
+    setPhone: db.prepare('UPDATE users SET phone = ?, otp_enabled = ?, updated_at = ? WHERE id = ?'),
+    setLicense: db.prepare('UPDATE users SET license_key = ?, updated_at = ? WHERE id = ?'),
+    setSub: db.prepare('UPDATE users SET sub_state = ?, sub_until = ?, sub_reason = ?, sub_checked_at = ? WHERE id = ?'),
+    insertTrusted: db.prepare(
+      'INSERT INTO trusted_devices (id, user_id, token_hash, device, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ),
+    trustedByToken: db.prepare('SELECT expires_at FROM trusted_devices WHERE token_hash = ? AND user_id = ?'),
+    deleteTrusted: db.prepare('DELETE FROM trusted_devices WHERE user_id = ?'),
+    purgeTrusted: db.prepare('DELETE FROM trusted_devices WHERE expires_at < ?'),
+    insertShare: db.prepare('INSERT INTO shares (id, user_id, data, meta, created_at, expires_at, views_left) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+    shareById: db.prepare('SELECT * FROM shares WHERE id = ?'),
+    listShares: db.prepare('SELECT id, meta, created_at, expires_at, views_left FROM shares WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC'),
+    countShares: db.prepare('SELECT COUNT(*) AS n FROM shares WHERE user_id = ? AND expires_at > ?'),
+    useShareView: db.prepare('UPDATE shares SET views_left = views_left - 1 WHERE id = ?'),
+    deleteShare: db.prepare('DELETE FROM shares WHERE id = ?'),
+    deleteOwnShare: db.prepare('DELETE FROM shares WHERE id = ? AND user_id = ?'),
+    purgeShares: db.prepare('DELETE FROM shares WHERE expires_at < ? OR views_left < 1'),
+  };
+
+  const otp = otpClient(config, app.log);
+  const licensor = licensorClient(config, app.log);
+
+  const purge = setInterval(() => {
+    const now = Date.now();
+    q.purgeSessions.run(now);
+    q.purgeTrusted.run(now);
+    q.purgeShares.run(now);
+    for (const [id, c] of challenges) if (now - c.createdAt > CHALLENGE_TTL) challenges.delete(id);
+  }, 10 * 60 * 1000);
+  purge.unref?.();
+  app.addHook('onClose', async () => clearInterval(purge));
+
+  function createSession(req, userId) {
+    const token = newToken();
+    const now = Date.now();
+    const device = cleanText(req.body?.device, 80) || cleanText(req.headers['user-agent'], 80);
+    q.insertSession.run(newId(), userId, sha256(token), device, clientIp(req), now, now, now + config.sessionDays * DAY);
+    return token;
+  }
+
+  function publicUser(u) {
+    return { id: u.id, email: u.email, name: u.name, createdAt: u.created_at };
+  }
+
+  // ---------- WhatsApp codes ----------
+  // A challenge is handed out only after the master password check (or to a signed-in user),
+  // and lives in memory for 10 minutes.
+  const CHALLENGE_TTL = 10 * 60 * 1000;
+  const challenges = new Map();
+
+  function otpInfo(u) {
+    return { available: Boolean(otp), enabled: Boolean(u.otp_enabled && u.phone), phoneHint: phoneHint(u.phone) };
+  }
+
+  async function sendCode(req, userId, phone, purpose) {
+    if (!otp) throw new HttpError(503, 'otp_unavailable');
+    limit(req, 'otp-send', 6, 15 * 60 * 1000, userId);
+    const sent = await otp.send(phone, req.body?.lang);
+    const id = newToken();
+    challenges.set(id, { userId, phone, purpose, requestId: sent.requestId, createdAt: Date.now(), sentAt: Date.now(), attempts: 0, resends: 0 });
+    return { challenge: id, phoneHint: phoneHint(phone), expiresIn: sent.expiresIn };
+  }
+
+  function challengeFor(id, purpose) {
+    const c = challenges.get(String(id ?? ''));
+    if (!c || c.purpose !== purpose || Date.now() - c.createdAt > CHALLENGE_TTL) throw new HttpError(400, 'otp_expired');
+    return c;
+  }
+
+  async function checkCode(id, c, code) {
+    const clean = String(code ?? '').replace(/\s/g, '');
+    if (!/^\d{4,8}$/.test(clean)) throw new HttpError(400, 'otp_wrong');
+    c.attempts += 1;
+    if (c.attempts > 5) {
+      challenges.delete(id);
+      throw new HttpError(429, 'otp_locked');
+    }
+    const result = await otp.verify(c.requestId, clean);
+    if (result === true) {
+      challenges.delete(id);
+      return;
+    }
+    if (result === 'wrong_code') throw new HttpError(400, 'otp_wrong');
+    challenges.delete(id);
+    throw new HttpError(result === 'locked' ? 429 : 400, result === 'locked' ? 'otp_locked' : 'otp_expired');
+  }
+
+  function trustDevice(req, userId) {
+    const token = newToken();
+    const now = Date.now();
+    const device = cleanText(req.body?.device, 80) || cleanText(req.headers['user-agent'], 80);
+    q.insertTrusted.run(newId(), userId, sha256(token), device, now, now + config.trustDays * DAY);
+    return token;
+  }
+
+  function isTrusted(userId, token) {
+    if (typeof token !== 'string' || !token) return false;
+    const row = q.trustedByToken.get(sha256(token), userId);
+    return Boolean(row && row.expires_at > Date.now());
+  }
+
+  // ---------- subscriptions ----------
+  const SUB_FRESH = 6 * 60 * 60 * 1000;
+  // Stable per e-mail, so deleting and re-creating an account does not restart the trial.
+  const machineIdFor = (u) => 'dp-' + createHmac('sha256', config.secret).update('licensor:' + u.email).digest('hex').slice(0, 24);
+
+  async function subscription(u, force = false) {
+    if (!licensor) return { state: 'off' };
+    const now = Date.now();
+    let { sub_state: state, sub_until: until, sub_reason: reason } = u;
+    const stale = !u.sub_checked_at || now - u.sub_checked_at > SUB_FRESH;
+    // A licence end date is exact; a trial is re-checked with licensor at least every 6 hours.
+    const ranOut = state === 'active' && until && until < now;
+    if (force || stale || !state || ranOut) {
+      try {
+        const machine = machineIdFor(u);
+        if (u.license_key) {
+          const r = await licensor.check(u.license_key, machine);
+          [state, until, reason] = r.valid ? ['active', r.expiresAt, null] : ['expired', until, r.reason || 'license_invalid'];
+        } else {
+          const t = await licensor.trial(machine);
+          [state, until, reason] = [t.expired ? 'expired' : 'trial', t.until, t.expired ? 'trial_ended' : null];
+        }
+        q.setSub.run(state, until ?? null, reason ?? null, now, u.id);
+      } catch {
+        // Licensor unreachable: keep the last known state. Nobody is locked out by an outage.
+        if (!state) return { state: 'unknown', subscribeUrl: config.subscribeUrl || null };
+        if (ranOut) state = 'expired';
+      }
+    }
+    return { state, until: until ?? null, reason: reason ?? null, hasKey: Boolean(u.license_key), subscribeUrl: config.subscribeUrl || null };
+  }
+
+  async function assertWritable(userId) {
+    const u = q.userById.get(userId);
+    if (u && (await subscription(u)).state === 'expired') throw new HttpError(402, 'subscription_expired');
+  }
+
+  // ---------- auth guard ----------
+  async function requireAuth(req) {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    if (!token) throw new HttpError(401, 'unauthorized');
+    const session = q.sessionByToken.get(sha256(token));
+    const now = Date.now();
+    if (!session || session.expires_at < now) throw new HttpError(401, 'unauthorized');
+    if (now - session.last_seen > 60_000) {
+      q.touchSession.run(now, now + config.sessionDays * DAY, clientIp(req), session.id);
+    }
+    req.session = session;
+    req.userId = session.user_id;
+  }
+
+  async function requireMasterProof(req, user, authKey) {
+    limit(req, 'proof', 10, 15 * 60 * 1000, user.id);
+    if (!(await verifySecret(authKey, user.auth_hash))) throw new HttpError(403, 'invalid_credentials');
+  }
+
+  // ---------- public routes ----------
+  app.get('/api/health', async () => ({
+    ok: true,
+    registration: config.registration,
+    version: '0.2.0',
+    features: { otp: Boolean(otp), subscriptions: Boolean(licensor) },
+  }));
+
+  app.post('/api/auth/prelogin', async (req) => {
+    limit(req, 'prelogin', 60, 15 * 60 * 1000);
+    const email = normalizeEmail(req.body?.email);
+    const user = q.userByEmail.get(email);
+    return { kdf: user ? JSON.parse(user.kdf) : fakeKdf(config.secret, email) };
+  });
+
+  app.post('/api/auth/register', async (req) => {
+    if (config.registration !== 'open') throw new HttpError(403, 'registration_closed');
+    limit(req, 'register', 10, 60 * 60 * 1000);
+    const b = req.body || {};
+    const email = normalizeEmail(b.email);
+    const name = cleanText(b.name, 80);
+    const kdf = validateKdf(b.kdf);
+    const protectedKey = cipherText(b.protectedKey, 'protected_key');
+    const recoveryKey = cipherText(b.recoveryKey, 'recovery_key');
+    const authHash = await hashSecret(b.authKey);
+    const recoveryHash = await hashSecret(b.recoveryAuthKey);
+    if (q.userByEmail.get(email)) throw new HttpError(409, 'email_taken');
+    const id = newId();
+    const now = Date.now();
+    q.insertUser.run(id, email, name, JSON.stringify(kdf), authHash, protectedKey, recoveryHash, recoveryKey, now, now);
+    void subscription(q.userById.get(id)).catch(() => undefined); // starts the free trial
+    const token = createSession(req, id);
+    return { token, user: publicUser(q.userById.get(id)), kdf, protectedKey };
+  });
+
+  app.post('/api/auth/login', async (req) => {
+    const b = req.body || {};
+    const email = normalizeEmail(b.email);
+    limit(req, 'login-ip', 30, 15 * 60 * 1000);
+    limit(req, 'login-email', 10, 15 * 60 * 1000, email);
+    const user = q.userByEmail.get(email);
+    const ok = await verifySecret(b.authKey, user?.auth_hash ?? 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=');
+    if (!user || !ok) throw new HttpError(401, 'invalid_credentials');
+    // Second step: a WhatsApp code, unless this device was trusted after an earlier code.
+    if (user.otp_enabled && user.phone && !isTrusted(user.id, b.trustToken)) {
+      return { otpRequired: true, ...(await sendCode(req, user.id, user.phone, 'login')) };
+    }
+    const token = createSession(req, user.id);
+    return { token, user: publicUser(user), kdf: JSON.parse(user.kdf), protectedKey: user.protected_key };
+  });
+
+  app.post('/api/auth/login/otp', async (req) => {
+    const b = req.body || {};
+    limit(req, 'otp-verify', 30, 15 * 60 * 1000);
+    const c = challengeFor(b.challenge, 'login');
+    await checkCode(b.challenge, c, b.code);
+    const user = q.userById.get(c.userId);
+    if (!user) throw new HttpError(401, 'invalid_credentials');
+    const token = createSession(req, user.id);
+    const trustToken = b.trust ? trustDevice(req, user.id) : undefined;
+    return { token, trustToken, user: publicUser(user), kdf: JSON.parse(user.kdf), protectedKey: user.protected_key };
+  });
+
+  // Send the code again (new request at the gateway), at most 3 times, 30 s apart.
+  app.post('/api/auth/otp/resend', async (req) => {
+    const id = String(req.body?.challenge ?? '');
+    const c = challenges.get(id);
+    if (!c || Date.now() - c.createdAt > CHALLENGE_TTL) throw new HttpError(400, 'otp_expired');
+    if (Date.now() - c.sentAt < 30_000 || c.resends >= 3) throw new HttpError(429, 'otp_resend_limited');
+    const sent = await otp.send(c.phone, req.body?.lang);
+    Object.assign(c, { requestId: sent.requestId, sentAt: Date.now(), attempts: 0, resends: c.resends + 1 });
+    return { expiresIn: sent.expiresIn };
+  });
+
+  // Recovery step 1: prove the recovery code, receive the vault key wrapped with it.
+  app.post('/api/auth/recover/start', async (req) => {
+    const b = req.body || {};
+    const email = normalizeEmail(b.email);
+    limit(req, 'recover', 10, 60 * 60 * 1000, email);
+    const user = q.userByEmail.get(email);
+    if (!user || !(await verifySecret(b.recoveryAuthKey, user.recovery_hash))) {
+      throw new HttpError(401, 'invalid_recovery');
+    }
+    return { recoveryKey: user.recovery_key };
+  });
+
+  // Recovery step 2: set a new master password (vault key is re-wrapped on the client).
+  app.post('/api/auth/recover/finish', async (req) => {
+    const b = req.body || {};
+    const email = normalizeEmail(b.email);
+    limit(req, 'recover', 10, 60 * 60 * 1000, email);
+    const user = q.userByEmail.get(email);
+    if (!user || !(await verifySecret(b.recoveryAuthKey, user.recovery_hash))) {
+      throw new HttpError(401, 'invalid_recovery');
+    }
+    const kdf = validateKdf(b.kdf);
+    const protectedKey = cipherText(b.protectedKey, 'protected_key');
+    const authHash = await hashSecret(b.authKey);
+    tx(db, () => {
+      q.updateMaster.run(JSON.stringify(kdf), authHash, protectedKey, Date.now(), user.id);
+      q.deleteAllSessions.run(user.id);
+    });
+    const token = createSession(req, user.id);
+    return { token, user: publicUser(user), kdf, protectedKey };
+  });
+
+  // ---------- secure share links (public side) ----------
+  // Whoever has the link can open it until it expires or runs out of views. The key is in the
+  // link's #part, which browsers never send, so the server only ever holds ciphertext.
+  const SHARE_ID = /^[a-f0-9]{32}$/;
+  function liveShare(req) {
+    limit(req, 'share-open', 60, 15 * 60 * 1000);
+    const id = String(req.params.id);
+    const s = SHARE_ID.test(id) ? q.shareById.get(id) : undefined;
+    if (!s || s.expires_at < Date.now() || s.views_left < 1) {
+      if (s) q.deleteShare.run(id);
+      throw new HttpError(404, 'share_gone');
+    }
+    return s;
+  }
+
+  // Look without using a view: link previews and the "Show" page call this.
+  app.get('/api/shares/:id', async (req) => {
+    const s = liveShare(req);
+    return { expiresAt: s.expires_at, viewsLeft: s.views_left };
+  });
+
+  // Opening uses one view; the last view deletes the link. POST, so link previews can't use it up.
+  app.post('/api/shares/:id/open', async (req) => {
+    const s = liveShare(req);
+    if (s.views_left <= 1) q.deleteShare.run(s.id);
+    else q.useShareView.run(s.id);
+    return { data: s.data, expiresAt: s.expires_at, viewsLeft: s.views_left - 1 };
+  });
+
+  // ---------- authenticated routes ----------
+  app.register(async (auth) => {
+    auth.addHook('preHandler', requireAuth);
+
+    auth.post('/api/auth/logout', async (req) => {
+      q.deleteSession.run(req.session.id, req.userId);
+      return { ok: true };
+    });
+
+    auth.get('/api/account', async (req) => {
+      const user = q.userById.get(req.userId);
+      if (!user) throw new HttpError(401, 'unauthorized');
+      return {
+        user: publicUser(user),
+        kdf: JSON.parse(user.kdf),
+        protectedKey: user.protected_key,
+        otp: otpInfo(user),
+        subscription: await subscription(user),
+      };
+    });
+
+    // WhatsApp sign-in confirmation: add a number (a code is sent to it), then confirm it.
+    auth.post('/api/account/phone', async (req) => {
+      const phone = normalizePhone(req.body?.phone);
+      if (!phone) throw new HttpError(400, 'invalid_phone');
+      return sendCode(req, req.userId, phone, 'phone');
+    });
+
+    auth.post('/api/account/phone/verify', async (req) => {
+      const c = challengeFor(req.body?.challenge, 'phone');
+      if (c.userId !== req.userId) throw new HttpError(400, 'otp_expired');
+      await checkCode(req.body.challenge, c, req.body?.code);
+      q.setPhone.run(c.phone, 1, Date.now(), req.userId);
+      // This device just proved it has the phone: it won't be asked again for a while.
+      const trustToken = trustDevice(req, req.userId);
+      return { otp: otpInfo(q.userById.get(req.userId)), trustToken };
+    });
+
+    auth.post('/api/account/otp/disable', async (req) => {
+      const user = q.userById.get(req.userId);
+      await requireMasterProof(req, user, req.body?.authKey);
+      tx(db, () => {
+        q.setPhone.run(null, 0, Date.now(), user.id);
+        q.deleteTrusted.run(user.id);
+      });
+      return { otp: otpInfo(q.userById.get(user.id)) };
+    });
+
+    // Subscription: current state (refreshed from licensor), and activating a licence key.
+    auth.get('/api/account/subscription', async (req) => {
+      const force = limiter.hit(`sub-refresh:${req.userId}`, 6, 60_000);
+      return { subscription: await subscription(q.userById.get(req.userId), force) };
+    });
+
+    auth.post('/api/account/subscription', async (req, reply) => {
+      if (!licensor) throw new HttpError(404, 'not_found');
+      limit(req, 'activate', 5, 15 * 60 * 1000, req.userId);
+      limit(req, 'activate-ip', 10, 15 * 60 * 1000);
+      const key = String(req.body?.licenseKey ?? '').trim().toUpperCase();
+      if (!/^[A-Z0-9][A-Z0-9-]{5,63}$/.test(key)) return reply.status(400).send({ error: 'license_invalid', reason: null });
+      const user = q.userById.get(req.userId);
+      let r;
+      try {
+        r = await licensor.check(key, machineIdFor(user));
+      } catch {
+        throw new HttpError(503, 'licensor_unavailable');
+      }
+      if (!r.valid) return reply.status(400).send({ error: 'license_invalid', reason: r.reason || null });
+      const now = Date.now();
+      tx(db, () => {
+        q.setLicense.run(key, now, user.id);
+        q.setSub.run('active', r.expiresAt ?? null, null, now, user.id);
+      });
+      return { subscription: await subscription(q.userById.get(user.id)) };
+    });
+
+    auth.patch('/api/account', async (req) => {
+      q.updateName.run(cleanText(req.body?.name, 80), Date.now(), req.userId);
+      return { user: publicUser(q.userById.get(req.userId)) };
+    });
+
+    auth.post('/api/account/password', async (req) => {
+      const b = req.body || {};
+      const user = q.userById.get(req.userId);
+      await requireMasterProof(req, user, b.authKey);
+      const kdf = validateKdf(b.kdf);
+      const protectedKey = cipherText(b.protectedKey, 'protected_key');
+      const authHash = await hashSecret(b.newAuthKey);
+      tx(db, () => {
+        q.updateMaster.run(JSON.stringify(kdf), authHash, protectedKey, Date.now(), user.id);
+        q.deleteOtherSessions.run(user.id, req.session.id);
+      });
+      return { ok: true, kdf, protectedKey };
+    });
+
+    auth.post('/api/account/recovery', async (req) => {
+      const b = req.body || {};
+      const user = q.userById.get(req.userId);
+      await requireMasterProof(req, user, b.authKey);
+      const recoveryKey = cipherText(b.recoveryKey, 'recovery_key');
+      const recoveryHash = await hashSecret(b.recoveryAuthKey);
+      q.updateRecovery.run(recoveryHash, recoveryKey, Date.now(), user.id);
+      return { ok: true };
+    });
+
+    auth.post('/api/account/delete', async (req) => {
+      const user = q.userById.get(req.userId);
+      await requireMasterProof(req, user, req.body?.authKey);
+      q.deleteUser.run(user.id);
+      return { ok: true };
+    });
+
+    auth.get('/api/sessions', async (req) => {
+      return {
+        current: req.session.id,
+        sessions: q.listSessions.all(req.userId).map((s) => ({
+          id: s.id,
+          device: s.device,
+          ip: s.ip,
+          createdAt: s.created_at,
+          lastSeen: s.last_seen,
+        })),
+      };
+    });
+
+    auth.delete('/api/sessions/:id', async (req) => {
+      q.deleteSession.run(String(req.params.id), req.userId);
+      return { ok: true };
+    });
+
+    auth.get('/api/sync', async (req) => {
+      const user = q.userById.get(req.userId);
+      if (!user) throw new HttpError(401, 'unauthorized');
+      return {
+        user: publicUser(user),
+        protectedKey: user.protected_key,
+        kdf: JSON.parse(user.kdf),
+        otp: otpInfo(user),
+        subscription: await subscription(user),
+        records: q.listRecords.all(req.userId).map((r) => ({
+          kind: r.kind,
+          id: r.id,
+          data: r.data,
+          revision: r.revision,
+          updatedAt: r.updated_at,
+        })),
+        serverTime: Date.now(),
+      };
+    });
+
+    function recordKey(req) {
+      const { kind, id } = req.params;
+      if (!Object.hasOwn(KINDS, kind) || !RECORD_ID.test(id)) throw new HttpError(400, 'invalid_record');
+      return { kind, id };
+    }
+
+    // Create or update one encrypted record. baseRevision gives optimistic concurrency:
+    // 0 = must not exist yet; n = must currently be revision n.
+    auth.put('/api/records/:kind/:id', async (req) => {
+      const { kind, id } = recordKey(req);
+      const data = cipherText(req.body?.data, 'data', KINDS[kind]);
+      // When the trial or licence has ended the vault stays readable and exportable, but entries can't be added or changed.
+      if (kind !== 'settings') await assertWritable(req.userId);
+      const base = Number(req.body?.baseRevision ?? 0);
+      const now = Date.now();
+      return tx(db, () => {
+        const existing = q.getRecord.get(req.userId, kind, id);
+        if ((existing?.revision ?? 0) !== base) {
+          throw new HttpError(409, 'conflict');
+        }
+        if (existing) {
+          q.updateRecord.run(data, now, req.userId, kind, id);
+        } else {
+          if (q.countRecords.get(req.userId).n >= MAX_RECORDS) throw new HttpError(403, 'quota_exceeded');
+          q.insertRecord.run(req.userId, kind, id, data, now);
+        }
+        return { kind, id, revision: base + 1, updatedAt: now };
+      });
+    });
+
+    auth.delete('/api/records/:kind/:id', async (req) => {
+      const { kind, id } = recordKey(req);
+      q.deleteRecord.run(req.userId, kind, id);
+      return { ok: true };
+    });
+
+    // ---------- secure share links (owner side) ----------
+    const SHARE_TTLS = [60 * 60 * 1000, DAY, 7 * DAY, 30 * DAY];
+    const MAX_SHARES = 200;
+
+    auth.post('/api/shares', async (req) => {
+      limit(req, 'share-create', 30, 15 * 60 * 1000, req.userId);
+      const b = req.body || {};
+      const data = cipherText(b.data, 'data', 64 * 1024);
+      const meta = cipherText(b.meta, 'meta', 4096);
+      const ttl = Number(b.expiresIn);
+      const views = Number(b.maxViews);
+      if (!SHARE_TTLS.includes(ttl)) throw new HttpError(400, 'invalid_expiry');
+      if (!Number.isInteger(views) || views < 1 || views > 100) throw new HttpError(400, 'invalid_views');
+      await assertWritable(req.userId);
+      const now = Date.now();
+      if (q.countShares.get(req.userId, now).n >= MAX_SHARES) throw new HttpError(403, 'quota_exceeded');
+      const id = newId();
+      q.insertShare.run(id, req.userId, data, meta, now, now + ttl, views);
+      return { id, createdAt: now, expiresAt: now + ttl, viewsLeft: views };
+    });
+
+    auth.get('/api/shares', async (req) => ({
+      shares: q.listShares.all(req.userId, Date.now()).map((s) => ({
+        id: s.id,
+        meta: s.meta,
+        createdAt: s.created_at,
+        expiresAt: s.expires_at,
+        viewsLeft: s.views_left,
+      })),
+    }));
+
+    auth.delete('/api/shares/:id', async (req) => {
+      q.deleteOwnShare.run(String(req.params.id), req.userId);
+      return { ok: true };
+    });
+  });
+
+  // ---------- web vault (/app/) and landing site (/) ----------
+  const cacheHeaders = (reply, filePath) => {
+    const immutable = filePath.includes(`${path.sep}assets${path.sep}`) || filePath.includes('/assets/');
+    reply.header('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
+  };
+  const hasWeb = Boolean(config.webDist && existsSync(path.join(config.webDist, 'index.html')));
+  const hasSite = Boolean(config.siteDir && existsSync(path.join(config.siteDir, 'index.html')));
+
+  // @fastify/static v11 passes the Fastify reply to setHeaders.
+  app.register(fastifyStatic, { root: hasWeb ? config.webDist : process.cwd(), prefix: '/app/', serve: hasWeb, index: false, redirect: false, setHeaders: cacheHeaders });
+  if (hasSite) {
+    app.register(fastifyStatic, { root: config.siteDir, prefix: '/', decorateReply: false, index: false, redirect: false, setHeaders: cacheHeaders });
+  }
+  const appIndex = (reply) => reply.header('Cache-Control', 'no-cache').sendFile('index.html', config.webDist);
+  if (hasWeb) {
+    app.get('/app', (req, reply) => reply.redirect('/app/'));
+    app.get('/app/', (req, reply) => appIndex(reply));
+    // Secure share links: /s/#<id>.<key> opens the viewer inside the web app.
+    app.get('/s', (req, reply) => reply.redirect('/s/'));
+    app.get('/s/', (req, reply) => appIndex(reply));
+  }
+  const siteHtml = hasSite ? versionedPage(config.siteDir) : null;
+  app.get('/', (req, reply) => {
+    if (siteHtml) return reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(siteHtml);
+    if (hasWeb) return reply.redirect('/app/');
+    return reply.status(404).send({ error: 'not_found' });
+  });
+
+  // Unknown API routes get JSON 404; /app/* falls back to the single-page app; anything else goes home.
+  app.setNotFoundHandler((req, reply) => {
+    const url = req.url.split('?')[0];
+    const isApi = url === '/api' || url.startsWith('/api/');
+    if (!isApi && req.method === 'GET') {
+      if (hasWeb && url.startsWith('/app/')) return appIndex(reply);
+      if (hasSite || hasWeb) return reply.redirect('/');
+    }
+    return reply.status(404).send({ error: 'not_found' });
+  });
+
+  return app;
+}
+
+/**
+ * The landing page with a fingerprint on each file it links to (site.css?v=…). Cloudflare tells
+ * browsers to keep CSS, JS and downloads for hours whatever the server says, so a page update
+ * could show with the old stylesheet. A new fingerprint is a new address, so it is fetched fresh.
+ * Fonts are left alone: the preload link must match the stylesheet's own font address.
+ */
+export function versionedPage(siteDir) {
+  const html = readFileSync(path.join(siteDir, 'index.html'), 'utf8');
+  return html.replace(/(href|src)="(\/[\w./-]+\.(?:css|js|zip|apk|png|svg|ico))"/g, (whole, attr, file) => {
+    const full = path.join(siteDir, ...file.split('/').filter(Boolean));
+    if (!existsSync(full)) return whole;
+    const v = createHash('sha256').update(readFileSync(full)).digest('hex').slice(0, 10);
+    return `${attr}="${file}?v=${v}"`;
+  });
+}

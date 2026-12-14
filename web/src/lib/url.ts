@@ -1,0 +1,89 @@
+const IPV4 = /^(\d{1,3}\.){3}\d{1,3}$/;
+const DEFAULT_PORTS: Record<string, string> = { 'http:': '80', 'https:': '443', 'ftp:': '21', 'ssh:': '22' };
+
+/** Second-level public suffixes we care about (enough for matching, not a full PSL). */
+const MULTI_TLDS = new Set([
+  'com.eg', 'gov.eg', 'edu.eg', 'org.eg', 'net.eg', 'sci.eg',
+  'com.sa', 'gov.sa', 'edu.sa', 'org.sa', 'net.sa',
+  'co.uk', 'org.uk', 'ac.uk', 'gov.uk',
+  'com.au', 'net.au', 'org.au', 'co.jp', 'co.in', 'com.tr', 'com.br', 'co.za', 'com.kw', 'com.qa', 'co.ae',
+]);
+
+export interface ParsedUrl {
+  href: string;
+  host: string;
+  port: string; // only when not the scheme default
+  scheme: string;
+}
+
+function looksLocal(host: string): boolean {
+  return IPV4.test(host) || host === 'localhost' || host.endsWith('.local') || host.endsWith('.lan') || !host.includes('.');
+}
+
+/** A host on the local network or this machine (routers, NAS, printers…), where plain http is normal. */
+export function isPrivateHost(host: string): boolean {
+  const h = host.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.lan') || h.endsWith('.home') || !h.includes('.')) return true;
+  if (!IPV4.test(h)) return false;
+  const [a, b] = h.split('.').map(Number);
+  return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
+}
+
+/** Parse what a user typed ("192.168.1.1:8080", "gmail.com", "https://x.y/z"). */
+export function parseUrl(raw: string | undefined): ParsedUrl | null {
+  let text = (raw ?? '').trim();
+  if (!text) return null;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+    const hostPart = text.split(/[/:?#]/)[0].toLowerCase();
+    text = (looksLocal(hostPart) ? 'http://' : 'https://') + text;
+  }
+  try {
+    const u = new URL(text);
+    if (!u.hostname) return null;
+    const port = u.port && u.port !== DEFAULT_PORTS[u.protocol] ? u.port : '';
+    return { href: u.href, host: u.hostname.toLowerCase().replace(/^\[|\]$/g, ''), port, scheme: u.protocol.replace(':', '') };
+  } catch {
+    return null;
+  }
+}
+
+/** "host" or "host:port" — the place a credential belongs to (scheme ignored on purpose). */
+export function placeKey(raw: string | undefined): string | null {
+  const p = parseUrl(raw);
+  return p ? (p.port ? `${p.host}:${p.port}` : p.host) : null;
+}
+
+export function registrableDomain(host: string): string {
+  if (IPV4.test(host) || !host.includes('.')) return host;
+  const parts = host.split('.');
+  const lastTwo = parts.slice(-2).join('.');
+  if (MULTI_TLDS.has(lastTwo) && parts.length >= 3) return parts.slice(-3).join('.');
+  return lastTwo;
+}
+
+export function displayHost(raw: string | undefined): string {
+  const p = parseUrl(raw);
+  if (!p) return (raw ?? '').trim();
+  return p.port ? `${p.host}:${p.port}` : p.host.replace(/^www\./, '');
+}
+
+/** URL that can be opened in a new tab, or null for non-web schemes. */
+export function launchUrl(raw: string | undefined): string | null {
+  const p = parseUrl(raw);
+  if (!p || !['http', 'https'].includes(p.scheme)) return null;
+  return p.href;
+}
+
+export function deviceUrl(host: string | undefined, port: string | undefined, protocol: string | undefined): string | null {
+  const h = (host ?? '').trim();
+  if (!h) return null;
+  const proto = (protocol || 'http').toLowerCase();
+  if (proto !== 'http' && proto !== 'https') return null;
+  return launchUrl(`${proto}://${h}${port ? ':' + port.trim() : ''}`);
+}
+
+/** A place remembered for phone autofill, as people read it: the app's package or the site. */
+export function placeName(uri: string): string {
+  const app = /^androidapp:\/\/([\w.]+)/i.exec(uri.trim());
+  return app ? app[1] : displayHost(uri);
+}

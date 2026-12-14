@@ -1,0 +1,17 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Darwish Pass</string>
+    <string name="title_activity_main">Darwish Pass</string>
+    <string name="package_name">com.darwishtech.pass</string>
+    <string name="custom_url_scheme">com.darwishtech.pass</string>
+    <string name="autofill_unlock">Unlock Darwish Pass</string>
+    <string name="autofill_search">Search Darwish Pass…</string>
+    <string name="autofill_no_username">(no username)</string>
+    <string name="autofill_prompt_title">Unlock Darwish Pass</string>
+    <string name="autofill_prompt_subtitle">To fill a password in %1$s</string>
+    <string name="autofill_reset">Open Darwish Pass and turn autofill on again.</string>
+    <string name="picker_title">Choose an entry</string>
+    <string name="picker_search_hint">Search</string>
+    <string name="picker_remember">Remember this choice for %1$s</string>
+    <string name="picker_empty">No entries found.</string>
+</resources>

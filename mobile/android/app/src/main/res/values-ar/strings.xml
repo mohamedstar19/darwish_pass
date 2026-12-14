@@ -1,0 +1,15 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">درويش باس</string>
+    <string name="title_activity_main">درويش باس</string>
+    <string name="autofill_unlock">افتح درويش باس</string>
+    <string name="autofill_search">ابحث في درويش باس…</string>
+    <string name="autofill_no_username">(بدون اسم مستخدم)</string>
+    <string name="autofill_prompt_title">فتح درويش باس</string>
+    <string name="autofill_prompt_subtitle">لملء كلمة مرور في %1$s</string>
+    <string name="autofill_reset">افتح درويش باس وفعّل الملء التلقائي مرة أخرى.</string>
+    <string name="picker_title">اختر عنصرًا</string>
+    <string name="picker_search_hint">بحث</string>
+    <string name="picker_remember">تذكّر هذا الاختيار لـ %1$s</string>
+    <string name="picker_empty">لا توجد عناصر.</string>
+</resources>

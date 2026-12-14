@@ -1,0 +1,356 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { Download, Printer } from 'lucide-react';
+import { useT, type TKey } from '../i18n';
+import { usePrefs } from '../state/prefs';
+import {
+  AppError,
+  cancelOtp,
+  dismissRecoveryCode,
+  lastEmail,
+  login,
+  logout,
+  recover,
+  register,
+  resendOtp,
+  submitOtp,
+  unlock,
+  useVault,
+} from '../state/vault';
+import { useUi } from '../state/ui';
+import { estimateStrength } from '../lib/strength';
+import { Banner, Button, Field, Modal, Segmented } from '../components/ui';
+import { InstallButton } from '../components/InstallButton';
+import { CopyButton, StrengthMeter } from '../components/secret';
+
+type Mode = 'login' | 'register' | 'recover';
+
+function errorKey(e: unknown): TKey {
+  const code = e instanceof AppError ? e.code : 'generic';
+  return `err_${code}` as TKey;
+}
+
+export function LangSwitch() {
+  const lang = usePrefs((p) => p.lang);
+  const set = usePrefs((p) => p.set);
+  return (
+    <Segmented
+      label="Language"
+      value={lang}
+      onChange={(l) => set({ lang: l })}
+      options={[
+        { value: 'ar', label: 'عربي' },
+        { value: 'en', label: 'English' },
+      ]}
+    />
+  );
+}
+
+export function Brand() {
+  const t = useT();
+  return (
+    <div className="brand">
+      <svg className="brand-mark" viewBox="0 0 40 40" aria-hidden>
+        <rect x="3" y="7" width="34" height="26" rx="7" className="bm-tag" />
+        <circle cx="11" cy="20" r="3.4" className="bm-hole" />
+        <path d="M19 20h13M27 20v4.5M31 20v3" className="bm-key" />
+      </svg>
+      <div>
+        <div className="brand-name">{t('appName')}</div>
+        <div className="brand-tagline">{t('tagline')}</div>
+      </div>
+    </div>
+  );
+}
+
+export function AuthScreen() {
+  const t = useT();
+  const notice = useVault((s) => s.authNotice);
+  const [mode, setMode] = useState<Mode>(lastEmail() ? 'login' : 'register');
+  const [email, setEmail] = useState(lastEmail());
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<TKey | null>(notice ? (`err_${notice}` as TKey) : null);
+
+  const needsNewPassword = mode !== 'login';
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const mail = email.trim().toLowerCase();
+    if (needsNewPassword) {
+      if (password !== confirm) return setError('err_mismatch');
+      if (password.length < 10 || estimateStrength(password, [mail.split('@')[0], name]).score < 3) return setError('err_masterWeak');
+    }
+    setBusy(true);
+    try {
+      if (mode === 'login') await login(mail, password);
+      else if (mode === 'register') await register(mail, name.trim(), password);
+      else await recover(mail, code, password);
+    } catch (err) {
+      setError(errorKey(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const switchTo = (m: Mode) => {
+    setMode(m);
+    setError(null);
+    setPassword('');
+    setConfirm('');
+  };
+
+  return (
+    <div className="auth-page">
+      <div className="auth-top">
+        <InstallButton compact />
+        <LangSwitch />
+      </div>
+      <form className="tag-card" onSubmit={submit} noValidate>
+        <span className="tag-card-hole" aria-hidden />
+        <Brand />
+        <h1 className="auth-title">{mode === 'login' ? t('signIn') : mode === 'register' ? t('createAccount') : t('recoverTitle')}</h1>
+        {mode === 'recover' && <p className="muted">{t('recoverBody')}</p>}
+
+        <Field label={t('email')} type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required dir="ltr" />
+        {mode === 'register' && <Field label={t('name')} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />}
+        {mode === 'recover' && (
+          <Field
+            label={t('recoveryCode')}
+            mono
+            dir="ltr"
+            placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase())}
+          />
+        )}
+        <Field
+          label={mode === 'recover' ? t('newMasterPassword') : t('masterPassword')}
+          type="password"
+          autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          dir="ltr"
+          hint={mode === 'register' ? t('masterHint') : undefined}
+        />
+        {needsNewPassword && <StrengthMeter password={password} personal={[email.split('@')[0], name]} />}
+        {needsNewPassword && (
+          <Field label={t('confirmMasterPassword')} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} dir="ltr" />
+        )}
+
+        {error && <Banner tone="danger">{t(error)}</Banner>}
+        {busy && <p className="muted working">{t('working')}</p>}
+
+        <Button tone="primary" type="submit" busy={busy} className="btn-block">
+          {mode === 'login' ? t('signIn') : mode === 'register' ? t('createAccount') : t('recoverAction')}
+        </Button>
+
+        <div className="auth-links">
+          {mode === 'login' && (
+            <>
+              <button type="button" className="link" onClick={() => switchTo('register')}>
+                {t('noAccount')}
+              </button>
+              <button type="button" className="link" onClick={() => switchTo('recover')}>
+                {t('forgot')}
+              </button>
+            </>
+          )}
+          {mode !== 'login' && (
+            <button type="button" className="link" onClick={() => switchTo('login')}>
+              {mode === 'register' ? t('haveAccount') : t('backToSignIn')}
+            </button>
+          )}
+        </div>
+      </form>
+      <p className="auth-foot muted">{t('about')}</p>
+    </div>
+  );
+}
+
+/** Second step of signing in: the code sent on WhatsApp. */
+export function OtpScreen() {
+  const t = useT();
+  const pending = useVault((s) => s.otpPending);
+  const toast = useUi((s) => s.toast);
+  const [code, setCode] = useState('');
+  const [trust, setTrust] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<TKey | null>(null);
+  const [wait, setWait] = useState(30);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const id = setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => clearTimeout(id);
+  }, [wait]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await submitOtp(code, trust);
+    } catch (err) {
+      setError(errorKey(err));
+      setCode('');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resend() {
+    setError(null);
+    try {
+      await resendOtp();
+      setWait(30);
+      toast(t('otpResent'));
+    } catch (err) {
+      setError(errorKey(err));
+    }
+  }
+
+  return (
+    <div className="auth-page">
+      <div className="auth-top">
+        <LangSwitch />
+      </div>
+      <form className="tag-card" onSubmit={submit}>
+        <span className="tag-card-hole" aria-hidden />
+        <Brand />
+        <h1 className="auth-title">{t('otpTitle')}</h1>
+        <p className="muted">{t('otpBody', { phone: '\u2066' + (pending?.phoneHint ?? '') + '\u2069' })}</p>
+        <Field
+          label={t('otpCode')}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          autoFocus
+          mono
+          dir="ltr"
+          maxLength={8}
+          className="otp-input"
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+        />
+        <label className="check-line">
+          <input type="checkbox" checked={trust} onChange={(e) => setTrust(e.target.checked)} />
+          <span>{t('otpTrust')}</span>
+        </label>
+        {error && <Banner tone="danger">{t(error)}</Banner>}
+        <Button tone="primary" type="submit" busy={busy} className="btn-block" disabled={code.length < 4}>
+          {t('otpVerify')}
+        </Button>
+        <div className="auth-links">
+          <button type="button" className="link" disabled={wait > 0} onClick={() => void resend()}>
+            {wait > 0 ? t('otpResendIn', { n: wait }) : t('otpResend')}
+          </button>
+          <button type="button" className="link" onClick={cancelOtp}>
+            {t('backToSignIn')}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function UnlockScreen() {
+  const t = useT();
+  const account = useVault((s) => s.account);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<TKey | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await unlock(password);
+    } catch (err) {
+      setError(errorKey(err));
+      setPassword('');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="auth-page">
+      <div className="auth-top">
+        <InstallButton compact />
+        <LangSwitch />
+      </div>
+      <form className="tag-card" onSubmit={submit}>
+        <span className="tag-card-hole" aria-hidden />
+        <Brand />
+        <h1 className="auth-title">{t('unlockTitle')}</h1>
+        <div className="unlock-who">
+          {account?.name && <strong>{account.name}</strong>}
+          <span dir="ltr">{account?.email}</span>
+        </div>
+        <input type="email" autoComplete="username" value={account?.email ?? ''} readOnly hidden />
+        <Field
+          label={t('masterPassword')}
+          type="password"
+          autoComplete="current-password"
+          autoFocus
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          dir="ltr"
+        />
+        {error && <Banner tone="danger">{t(error)}</Banner>}
+        {busy && <p className="muted working">{t('working')}</p>}
+        <Button tone="primary" type="submit" busy={busy} className="btn-block" disabled={!password}>
+          {t('unlock')}
+        </Button>
+        <div className="auth-links">
+          <button type="button" className="link" onClick={() => void logout()}>
+            {t('notYou')}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function RecoveryKit({ code, onDone }: { code: string; onDone?: () => void }) {
+  const t = useT();
+  const email = useVault((s) => s.account?.email ?? '');
+  const text = `${t('recoveryKitFile')}\n${email}\n\n${code}\n\n${t('recoveryKitBody')}\n`;
+  const finish = onDone ?? dismissRecoveryCode;
+
+  const download = () => {
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'darwish-pass-recovery-code.txt';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  return (
+    <Modal title={t('recoveryKitTitle')} onClose={finish}>
+      <p>{t('recoveryKitBody')}</p>
+      <div className="recovery-code mono" dir="ltr">
+        {code.split('-').map((g, i) => (
+          <span key={i}>{g}</span>
+        ))}
+      </div>
+      <div className="row-actions">
+        <CopyButton value={code} />
+        <Button icon={<Download size={17} />} onClick={download}>
+          {t('download')}
+        </Button>
+        <Button icon={<Printer size={17} />} onClick={() => window.print()}>
+          {t('print')}
+        </Button>
+      </div>
+      <Button tone="primary" className="btn-block" onClick={finish}>
+        {t('savedIt')}
+      </Button>
+    </Modal>
+  );
+}
