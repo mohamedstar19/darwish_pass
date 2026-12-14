@@ -298,3 +298,36 @@ test('WhatsApp code: the popup asks for it once, then this browser is trusted', 
   assert.equal(await call({ type: 'login', serverUrl: baseUrl, email: 'me@example.test', password: MASTER }, popup), true);
   assert.equal(gw.state.sent.length, sentBefore, 'no WhatsApp message sent');
 });
+
+test('never offers to save the Darwish Pass master password', async () => {
+  // The vault's own pages, signed in or not: what is typed there is the master password.
+  assert.equal(await call({ type: 'capture', url: `${baseUrl}/app/`, username: 'me@example.test', password: MASTER }, page(61, `${baseUrl}/app/`)), null);
+  assert.equal(await call({ type: 'pendingSave' }, page(61, `${baseUrl}/app/`)), null);
+  const stored = await chrome.storage.session.get(null);
+  assert.equal(JSON.stringify(stored).includes(MASTER), false, 'not even waiting in the session');
+});
+
+test('"Don’t ask again" stops offers on that site until "Ask again" in the popup', async () => {
+  const site = 'https://quiet-shop.example/login';
+  const tab = page(62, site);
+  assert.equal(await call({ type: 'capture', url: site, username: 'me', password: 'Shop#1' }, tab), true);
+  assert.equal(await call({ type: 'neverSave' }, tab), 'quiet-shop.example');
+  assert.equal(await call({ type: 'pendingSave' }, tab), null, 'the waiting login is dropped');
+  assert.equal(await call({ type: 'capture', url: site, username: 'me', password: 'Shop#2' }, tab), null, 'not asked again');
+  assert.equal(await call({ type: 'pendingSave' }, tab), null);
+
+  // Other sites still ask; a page can't read or change the list.
+  assert.equal(await call({ type: 'capture', url: 'https://other-shop.example/', username: 'me', password: 'O#1' }, page(63, 'https://other-shop.example/')), true);
+  assert.equal(await call({ type: 'saveOffers', url: site }, tab), null);
+  assert.equal(await call({ type: 'askAgain', site: 'quiet-shop.example' }, tab), null);
+
+  assert.deepEqual(await call({ type: 'saveOffers', url: site }, popup), { site: 'quiet-shop.example', off: true });
+  assert.equal(await call({ type: 'askAgain', site: 'quiet-shop.example' }, popup), true);
+  assert.deepEqual(await call({ type: 'saveOffers', url: site }, popup), { site: 'quiet-shop.example', off: false });
+  assert.equal(await call({ type: 'capture', url: site, username: 'me', password: 'Shop#3' }, tab), true, 'asks again');
+
+  // The list stays after signing out (it is about sites, not the account).
+  await call({ type: 'neverSave' }, tab);
+  await call({ type: 'logout' }, popup);
+  assert.deepEqual((await chrome.storage.local.get('neverSave')).neverSave, ['quiet-shop.example']);
+});

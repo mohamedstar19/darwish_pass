@@ -4,7 +4,7 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { createHash, createHmac } from 'node:crypto';
 import { openDb, tx } from './db.js';
-import { alertMessage, describeDevice, placeText } from './alerts.js';
+import { alertMessage, describeDevice, placeText, testMessage } from './alerts.js';
 import { licensorClient, normalizePhone, otpClient, phoneHint } from './integrations.js';
 import {
   HttpError,
@@ -586,6 +586,21 @@ export function buildApp(config) {
       if (typeof req.body?.on !== 'boolean') throw new HttpError(400, 'invalid_request');
       q.setLoginAlerts.run(req.body.on ? 1 : 0, Date.now(), req.userId);
       return { otp: otpInfo(q.userById.get(req.userId)) };
+    });
+
+    // "Send a test message": shows the number gets alerts, without signing out to try it.
+    auth.post('/api/account/alerts/test', async (req, reply) => {
+      if (!otp) throw new HttpError(503, 'otp_unavailable');
+      const user = q.userById.get(req.userId);
+      if (!user?.phone || !user.otp_enabled) throw new HttpError(400, 'otp_not_enabled');
+      limit(req, 'alert-test', 3, 60 * 60 * 1000, req.userId); // counts only real sends
+      rememberLang(req, user);
+      const lang = req.body?.lang === 'en' || req.body?.lang === 'ar' ? req.body.lang : user.lang;
+      const r = await otp.message(user.phone, testMessage({ lang, email: user.email }), `dp-test-${newId()}`);
+      if (r.ok) return { ok: true, phoneHint: phoneHint(user.phone) };
+      // darwish-otp has general messages switched off for this client: say so, it's a setting.
+      const error = r.code === 'messages_not_enabled' || r.code === 'insufficient_scope' ? 'messages_not_enabled' : 'alert_test_failed';
+      return reply.status(502).send({ error, reason: r.code });
     });
 
     // Subscription: current state (refreshed from licensor), and activating a licence key.

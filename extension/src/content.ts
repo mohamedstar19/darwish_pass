@@ -46,9 +46,11 @@ const STYLE = `
 .hint { font-size: 11px; color: #9db6be; }
 .err { margin: 0 0 8px; color: #f2877b; font-size: 12px; }
 .err:empty { display: none; }
-.actions { display: flex; gap: 8px; justify-content: flex-end; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .btn { border: 1px solid #2a5563; background: transparent; color: #e6eef0; border-radius: 8px; padding: 7px 14px; cursor: pointer; font-size: 13px; font-weight: 500; }
 .btn.primary { background: #d9a441; border-color: #d9a441; color: #1d1606; font-weight: 600; }
+.btn.never { border-color: transparent; color: #9db6be; padding-inline: 6px; margin-inline-end: auto; }
+.btn.never:hover { color: #e6eef0; text-decoration: underline; }
 .toast { position: fixed; z-index: 2147483647; bottom: 18px; inset-inline-end: 18px; background: #14303a; color: #e6eef0; padding: 9px 14px;
   border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.35); font-size: 13px; }
 `;
@@ -388,6 +390,13 @@ async function checkPending() {
     },
     later: () => {
       void send({ type: 'dismissSave' }).catch(() => undefined);
+      closeBar();
+    },
+    never: () => {
+      void send<string | null>({ type: 'neverSave' }).then(
+        (site) => site && toast(tr(lang, 'neverAskDone', { site })),
+        () => undefined,
+      );
       closeBar();
     },
     unlock: () => void openPopup(p.signedOut ? 'signInHint' : 'unlockHint'),

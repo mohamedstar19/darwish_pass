@@ -184,6 +184,34 @@ test('alerts: a gateway that refuses messages never blocks a sign-in; a password
   assert.match(gw.state.messages.at(-1).text, /تغيير كلمة المرور الرئيسية/);
 });
 
+test('alerts: "send a test message" reaches the number, and says why when it can’t', async (t) => {
+  const { call, gw } = await setup(t);
+  const acc = await register(call);
+  assert.equal((await call('POST', '/api/account/alerts/test', { lang: 'ar' }, acc.token)).body.error, 'otp_not_enabled');
+  await confirmNumber(call, gw, acc);
+
+  const ok = await call('POST', '/api/account/alerts/test', { lang: 'ar' }, acc.token);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.match(ok.body.phoneHint, /678$/);
+  const m = gw.state.messages.at(-1);
+  assert.equal(m.phone, '+201012345678');
+  assert.match(m.text, /رسالة تجربة/);
+  assert.match(m.text, /ow•••@example\.test/);
+  assert.match(m.key, /^dp-test-/);
+
+  gw.state.messagesAllowed = false; // "Allow general messages" off in darwish-otp
+  const off = await call('POST', '/api/account/alerts/test', { lang: 'en' }, acc.token);
+  assert.equal(off.status, 502);
+  assert.deepEqual(off.body, { error: 'messages_not_enabled', reason: 'messages_not_enabled' });
+
+  gw.state.messagesAllowed = true;
+  const en = await call('POST', '/api/account/alerts/test', { lang: 'en' }, acc.token);
+  assert.equal(en.status, 200);
+  assert.match(gw.state.messages.at(-1).text, /test message/);
+  assert.equal((await call('POST', '/api/account/alerts/test', { lang: 'en' }, acc.token)).status, 429, 'three an hour');
+  assert.equal((await call('POST', '/api/account/alerts/test', {})).status, 401);
+});
+
 test('a login challenge locks after too many wrong codes', async (t) => {
   const { call, gw } = await setup(t);
   const acc = await register(call);

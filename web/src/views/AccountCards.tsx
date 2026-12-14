@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { MessageCircle, BadgeCheck } from 'lucide-react';
+import { MessageCircle, BadgeCheck, Send } from 'lucide-react';
 import { formatDate, useT, type TKey } from '../i18n';
 import { usePrefs } from '../state/prefs';
 import { useUi } from '../state/ui';
-import { AppError, activateLicense, confirmPhone, disableOtp, refreshSubscription, setLoginAlerts, startPhoneSetup, useVault } from '../state/vault';
+import { AppError, activateLicense, confirmPhone, disableOtp, refreshSubscription, sendTestAlert, setLoginAlerts, startPhoneSetup, useVault } from '../state/vault';
 import { Banner, Button, Field, Modal, Toggle } from '../components/ui';
 
 const errKey = (e: unknown) => `err_${e instanceof AppError ? e.code : 'generic'}` as TKey;
@@ -21,8 +21,23 @@ export function WhatsAppCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<TKey | null>(null);
   const [disabling, setDisabling] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const lang = usePrefs((p) => p.lang);
 
   if (!otp?.available) return null;
+
+  async function sendTest() {
+    setTesting(true);
+    setError(null);
+    try {
+      const hint = await sendTestAlert(lang);
+      toast(t('alertsTestSent', { phone: isolate(hint) }));
+    } catch (e) {
+      setError(errKey(e));
+    } finally {
+      setTesting(false);
+    }
+  }
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -58,6 +73,13 @@ export function WhatsAppCard() {
                 }
               />
               <p className="muted field-hint">{t('alertsHint')}</p>
+              {otp.alerts !== false && (
+                <div>
+                  <Button icon={<Send size={16} />} busy={testing} disabled={busy} onClick={sendTest}>
+                    {t('alertsTest')}
+                  </Button>
+                </div>
+              )}
             </div>
             <div className="row-actions">
               <Button onClick={() => setDisabling(true)}>{t('otpTurnOff')}</Button>

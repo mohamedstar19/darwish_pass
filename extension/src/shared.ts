@@ -66,6 +66,10 @@ export type Msg =
   | { type: 'pendingSave'; tabId?: number }
   | ({ type: 'commitSave'; tabId?: number } & SaveChoice)
   | { type: 'dismissSave'; tabId?: number }
+  // "Don't ask again" for the waiting login's site; the popup shows and undoes it per site.
+  | { type: 'neverSave'; tabId?: number }
+  | { type: 'saveOffers'; url: string }
+  | { type: 'askAgain'; site: string }
   | { type: 'openPopup' }
   | { type: 'checkTop' }
   | { type: 'addEntry'; tabId: number; username: string; password: string; title: string; label: string }
@@ -121,6 +125,10 @@ const en = {
   labelHint: 'Tells apart entries with the same username.',
   save: 'Save',
   notNow: 'Not now',
+  neverAsk: 'Don’t ask again',
+  neverAskDone: 'Darwish Pass won’t offer to save passwords on {site}.',
+  saveOffOn: 'Not offering to save passwords on this site.',
+  askAgain: 'Ask again',
   saved: 'Saved to Darwish Pass',
   lockedSave: 'Your vault is locked. Unlock it to save this password.',
   unlockToSave: 'Unlock to save',
@@ -191,6 +199,10 @@ const ar: Dict = {
   labelHint: 'يميّز العناصر التي لها نفس اسم المستخدم.',
   save: 'حفظ',
   notNow: 'ليس الآن',
+  neverAsk: 'لا تسأل مرة أخرى',
+  neverAskDone: 'لن يعرض درويش باس حفظ كلمات المرور على {site}.',
+  saveOffOn: 'لا يُعرض حفظ كلمات المرور على هذا الموقع.',
+  askAgain: 'اسأل مرة أخرى',
   saved: 'تم الحفظ في درويش باس',
   lockedSave: 'الخزنة مقفلة. افتحها لتحفظ كلمة المرور هذه.',
   unlockToSave: 'افتح الخزنة للحفظ',
@@ -281,11 +293,15 @@ export function keyTag(text?: string): HTMLElement | null {
 export function saveForm(
   lang: Lang,
   p: PendingSave,
-  on: { save: (c: SaveChoice) => Promise<void>; later: () => void; unlock?: () => void },
+  on: { save: (c: SaveChoice) => Promise<void>; later: () => void; never: () => void; unlock?: () => void },
 ): HTMLElement {
   const t = (k: keyof Dict) => tr(lang, k);
   const later = h('button', { class: 'btn', type: 'button' }, t('notNow'));
   later.addEventListener('click', () => on.later());
+  const never = h('button', { class: 'btn never', type: 'button' }, t('neverAsk'));
+  never.addEventListener('click', (e) => {
+    if (e.isTrusted) on.never();
+  });
   const head = [h('h2', {}, t('saveTitle')), h('div', { class: 'sub' }, `${p.username || '—'} @ ${p.host}`)];
 
   if (p.locked) {
@@ -294,7 +310,7 @@ export function saveForm(
       if (e.isTrusted) on.unlock?.();
     });
     const note = h('div', { class: 'note' }, t(p.signedOut ? 'signedOutSave' : 'lockedSave'));
-    return h('div', { class: 'save' }, ...head, note, h('div', { class: 'actions' }, later, unlock));
+    return h('div', { class: 'save' }, ...head, note, h('div', { class: 'actions' }, never, later, unlock));
   }
 
   let choice = p.defaultUpdateId ?? 'new';
@@ -341,6 +357,6 @@ export function saveForm(
     options,
     fields,
     err,
-    h('div', { class: 'actions' }, later, save),
+    h('div', { class: 'actions' }, never, later, save),
   );
 }

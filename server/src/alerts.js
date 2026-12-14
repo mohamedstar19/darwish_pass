@@ -153,3 +153,21 @@ export function alertMessage({ kind, lang, email, device, at, ip, country, link,
     ...(link ? [k.notYou, link, k.then] : [k.then]),
   ].join('\n');
 }
+
+/** The message sent by "Send a test message" in Settings. */
+export function testMessage({ lang, email }) {
+  const who = maskEmail(email);
+  return lang === 'en'
+    ? [
+        '*Darwish Pass: test message*',
+        'You asked for this message in Settings, so sign-in alerts reach this number.',
+        '',
+        `A message like it comes at every new sign-in to your account ${who}: which device, when and from where, with a link that signs that device out if it wasn’t you.`,
+      ].join('\n')
+    : [
+        '*درويش باس: رسالة تجربة*',
+        'طلبت هذه الرسالة من الإعدادات، وتنبيهات الدخول تصل إلى هذا الرقم.',
+        '',
+        `ستصلك رسالة مثلها عند كل تسجيل دخول جديد إلى حسابك ${who}: أي جهاز، ومتى، ومن أين، ومعها رابط يُخرج هذا الجهاز إن لم تكن أنت.`,
+      ].join('\n');
+}

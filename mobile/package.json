@@ -1,6 +1,6 @@
 {
   "name": "mobile",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "Darwish Pass for Android: the web vault in a native shell, plus an Android autofill service.",
   "scripts": {

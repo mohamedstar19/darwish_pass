@@ -182,6 +182,7 @@ export const api = {
   shares: () => call<{ shares: (ShareRow & { meta: string })[] }>('GET', '/api/shares'),
   revokeShare: (id: string) => call<{ ok: boolean }>('DELETE', `/api/shares/${encodeURIComponent(id)}`),
   setLoginAlerts: (on: boolean) => call<{ otp: OtpInfo }>('POST', '/api/account/alerts', { on }),
+  testAlert: (lang: string) => call<{ ok: true; phoneHint: string | null }>('POST', '/api/account/alerts/test', { lang }),
   alertInfo: (token: string) => call<AlertInfo>('GET', `/api/alerts/${encodeURIComponent(token)}`),
   alertSignOut: (token: string) => call<{ ok: true }>('POST', `/api/alerts/${encodeURIComponent(token)}/signout`),
   peekShare: (id: string) => call<{ expiresAt: number; viewsLeft: number }>('GET', `/api/shares/${encodeURIComponent(id)}`),

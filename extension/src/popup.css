@@ -75,6 +75,11 @@ label.check input { accent-color: var(--brass, #d9a441); margin: 0; }
 .save .btn { border: 1px solid var(--line); background: transparent; color: var(--text); padding: 6px 14px; font-weight: 500; }
 .save .btn.primary { border-color: var(--brass); background: var(--brass); color: var(--on-brass); font-weight: 600; }
 .save .btn:disabled { opacity: .6; }
+.save .actions { flex-wrap: wrap; }
+.save .btn.never { border-color: transparent; color: var(--text-2); padding-inline: 6px; margin-inline-end: auto; }
+.save .btn.never:hover { color: var(--text); text-decoration: underline; }
+.save-off { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0 0; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px; font-size: 12px; color: var(--text-2); }
 .flash { margin: 0; padding: 7px 10px; border-radius: 8px; background: #22603a; font-size: 13px; }
 .brand .ver { font-weight: 400; font-size: 11px; color: var(--text-2); }
 button.add { align-self: flex-start; font-size: 13px; }

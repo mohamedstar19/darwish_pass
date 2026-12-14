@@ -8,6 +8,7 @@ A self-hosted password manager: a web app that installs as a phone app (PWA), pl
 - Importing a CSV keeps rows with the same username and a different password as separate entries. Only exact duplicates (same address, username and password) are skipped.
 - When the extension sees a new password for a username you already have, it asks: **save as a new entry**, or **update** one entry that you choose. Nothing is updated unless you pick it.
 - When several entries match a page, the extension lists all of them with their tags, and you pick one.
+- The save prompt has **Don't ask again** for a site; the extension's popup on that site shows it with **Ask again**. The extension never offers to save on the Darwish Pass site itself, where the password typed is the master password.
 
 ## What's inside
 
@@ -31,7 +32,7 @@ Features:
 - Change reminders: every 30, 90, 180 or 365 days per entry, shown in the entry and in the security report.
 - Password history for every entry (last 15 passwords).
 - Import from Google Password Manager, Bitwarden, LastPass, Firefox or any CSV. Routers and other devices (IP addresses, local names, makers' setup addresses such as tplinkwifi.net) go under Devices & routers; entries imported as website accounts before this get a one-tap move. Export to CSV or to an encrypted backup file.
-- WhatsApp sign-in alerts: with a confirmed WhatsApp number, every sign-in, master-password reset and master-password change sends a message to that number. It says which device it was (computer or phone, system, browser or app), when and from which IP and country, with a "not you?" link that signs that device out and makes remembered devices ask for the WhatsApp code again. The device is described only from known system and browser names, so nothing a client sends reaches the message as text. On by default, with a switch in Settings. Messages go through darwish-otp's `POST /v1/messages/send`, which must be allowed for the client in its dashboard; if it isn't, sign-in still works and no message is sent.
+- WhatsApp sign-in alerts: with a confirmed WhatsApp number, every sign-in, master-password reset and master-password change sends a message to that number. It says which device it was (computer or phone, system, browser or app), when and from which IP and country, with a "not you?" link that signs that device out and makes remembered devices ask for the WhatsApp code again. The device is described only from known system and browser names, so nothing a client sends reaches the message as text. On by default, with a switch in Settings and a **Send a test message** button (3 an hour). Opening the vault on a device that is already signed in happens on the device and sends nothing. Messages go through darwish-otp's `POST /v1/messages/send`, which must be allowed for the client in its dashboard; if it isn't, sign-in still works and no message is sent.
 - Auto-lock, clipboard auto-clear, trash with a 30-day restore, a list of signed-in devices that you can revoke one by one, and a recovery code.
 - Works offline from an encrypted local copy.
 

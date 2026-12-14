@@ -130,6 +130,8 @@ function toAppError(e: unknown): AppError {
       subscription_expired: 'subscriptionExpired',
       license_invalid: 'licenseInvalid',
       licensor_unavailable: 'licensorUnavailable',
+      messages_not_enabled: 'messagesNotEnabled',
+      alert_test_failed: 'alertTestFailed',
     };
     if (known[e.code]) return new AppError(known[e.code], e.detail);
     if (e.status === 429) return new AppError('tooMany');
@@ -691,6 +693,16 @@ export async function setLoginAlerts(on: boolean) {
   try {
     const res = await authed(() => api.setLoginAlerts(on));
     set({ otp: res.otp });
+  } catch (e) {
+    throw toAppError(e);
+  }
+}
+
+/** A WhatsApp test message to the alerts number. Returns the number's hint for the "sent" note. */
+export async function sendTestAlert(lang: string): Promise<string> {
+  try {
+    const res = await authed(() => api.testAlert(lang));
+    return res.phoneHint ?? '';
   } catch (e) {
     throw toAppError(e);
   }

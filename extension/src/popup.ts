@@ -277,6 +277,11 @@ async function vaultView(flash?: string) {
               await vaultView(t('saved'));
             },
             later: () => void send({ type: 'dismissSave', tabId }).then(() => vaultView(), () => vaultView()),
+            never: () =>
+              void send<string | null>({ type: 'neverSave', tabId }).then(
+                (site) => vaultView(site ? tr(lang, 'neverAskDone', { site }) : undefined),
+                () => vaultView(),
+              ),
           }),
         )
       : null;
@@ -315,6 +320,18 @@ async function vaultView(flash?: string) {
     genCopy.hidden = false;
   });
 
+  // This site is on the "Don't ask again" list: say so, with the way back.
+  const offers = webPage0(tab?.url) ? await send<{ site: string; off: boolean } | null>({ type: 'saveOffers', url: tab!.url! }).catch(() => null) : null;
+  let saveOff: HTMLElement | null = null;
+  if (offers?.off) {
+    const again = h('button', { class: 'ghost small', type: 'button' }, t('askAgain'));
+    again.addEventListener('click', async () => {
+      await send({ type: 'askAgain', site: offers.site });
+      saveOff?.remove();
+    });
+    saveOff = h('div', { class: 'save-off' }, h('span', {}, t('saveOffOn')), again);
+  }
+
   const vaultLink = h('a', { href: `${status.serverUrl}/app/`, target: '_blank', rel: 'noopener' }, t('openVault'));
   const webPage = !!tab?.url && /^https?:/i.test(tab.url);
   const addBtn = webPage && tabId != null && !saveCard ? h('button', { class: 'ghost add', type: 'button' }, `+ ${t('addHere')}`) : null;
@@ -338,11 +355,14 @@ async function vaultView(flash?: string) {
     addBtn,
     addSlot,
     h('div', { class: 'gen' }, genBtn, genOut, genCopy),
+    saveOff,
     h('div', { class: 'foot' }, vaultLink),
   );
   if (!saveCard) search.focus();
   void send({ type: 'sync' }).catch(() => undefined);
 }
+
+const webPage0 = (url: string | undefined) => !!url && /^https?:/i.test(url);
 
 /** "Add a login for this site": starts from what is typed in the page's login form, if anything. */
 async function addForm(tabId: number, url: string, close: () => void) {

@@ -34,7 +34,13 @@ interface Persisted {
   lockMinutes?: number;
   /** WhatsApp-code trust tokens, per server and account: `${serverUrl}|${email}`. */
   trust?: Record<string, string>;
+  /** Sites (host[:port]) where the user chose "Don't ask again" on the save prompt. */
+  neverSave?: string[];
 }
+
+declare const __DP_SERVER__: string | undefined;
+/** The server this build signs in to (set at build time; absent in the tests' bundle). */
+const BUILT_FOR = typeof __DP_SERVER__ === 'string' ? __DP_SERVER__ : '';
 
 interface Pending {
   url: string;
@@ -285,6 +291,32 @@ async function credentials(item: VaultItem): Promise<Credentials> {
 
 // ---------- saving ----------
 
+/** A page's site as the save prompt shows it: host, or host:port. Null for non-web pages. */
+function siteOf(url: string): string | null {
+  const p = parseUrl(url);
+  if (!p || !['http', 'https'].includes(p.scheme)) return null;
+  return p.port ? `${p.host}:${p.port}` : p.host;
+}
+
+const originOf = (url: string | undefined) => {
+  try {
+    return url ? new URL(url).origin : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Darwish Pass's own pages: a password typed there is the master password, never an entry. */
+async function isOwnServer(url: string): Promise<boolean> {
+  const origin = originOf(url);
+  if (!origin) return false;
+  return [(await prefs()).serverUrl, BUILT_FOR].some((s) => originOf(s) === origin);
+}
+
+async function neverSaveOn(site: string | null): Promise<boolean> {
+  return !!site && ((await prefs()).neverSave ?? []).includes(site);
+}
+
 /** This exact username and password is already saved for the address: nothing to ask. */
 function alreadySaved(url: string, username: string, password: string) {
   return matchesFor(url).some((m) => normUser(m.item.data.username) === normUser(username) && m.item.data.password === password);
@@ -386,6 +418,8 @@ async function handle(msg: Msg, sender: chrome.runtime.MessageSender): Promise<u
     }
     case 'capture': {
       if (!msg.password || tabId < 0) return null;
+      // Never the master password, and never where the user said "Don't ask again".
+      if ((await isOwnServer(msg.url)) || (await neverSaveOn(siteOf(msg.url)))) return null;
       // Locked or signed out: keep the login anyway and offer it once the vault is open.
       if (unlocked && alreadySaved(msg.url, msg.username, msg.password)) {
         await setPending(tabId, null);
@@ -405,6 +439,30 @@ async function handle(msg: Msg, sender: chrome.runtime.MessageSender): Promise<u
       const id = page ? (msg.tabId ?? -1) : tabId;
       await setPending(id, null);
       if (page) tellTab(id);
+      return true;
+    }
+    case 'neverSave': {
+      // "Don't ask again": this site's logins are no longer offered for saving.
+      const id = page ? (msg.tabId ?? -1) : tabId;
+      const p = await getPending(id);
+      const site = p ? siteOf(p.url) : null;
+      if (!site) return null;
+      const list = (await prefs()).neverSave ?? [];
+      if (!list.includes(site)) await chrome.storage.local.set({ neverSave: [...list, site].slice(-500) });
+      await setPending(id, null);
+      if (page) tellTab(id);
+      return site;
+    }
+    case 'saveOffers': {
+      // The popup asks about the open tab's site, to offer "Ask again".
+      if (!page) return null;
+      const site = siteOf(msg.url);
+      return site ? { site, off: await neverSaveOn(site) } : null;
+    }
+    case 'askAgain': {
+      if (!page) return null;
+      const list = (await prefs()).neverSave ?? [];
+      await chrome.storage.local.set({ neverSave: list.filter((s) => s !== msg.site) });
       return true;
     }
     case 'checkTop':
