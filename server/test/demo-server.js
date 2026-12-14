@@ -28,6 +28,9 @@ await app.listen({ port, host: '127.0.0.1' });
 
 const actions = {
   '/code': () => gw.state.lastCode ?? '',
+  '/message': () => gw.state.messages.at(-1)?.text ?? '',
+  '/messages-off': () => ((gw.state.messagesAllowed = false), 'general messages refused'),
+  '/messages-on': () => ((gw.state.messagesAllowed = true), 'general messages allowed'),
   '/expire': () => ((lic.state.trialExpired = true), 'trial ended'),
   '/renew': () => ((lic.state.trialExpired = false), 'trial back'),
   '/down': () => ((lic.state.down = true), 'licensor down'),

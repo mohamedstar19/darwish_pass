@@ -10,6 +10,7 @@ import { isNativeApp } from './native/autofill';
 import { SaveRequestHost } from './native/NativeViews';
 import { MasterPromptHost } from './components/MasterPrompt';
 import { ShareViewer, isShareViewer } from './views/ShareViewer';
+import { AlertViewer, isAlertViewer } from './views/AlertViewer';
 
 function useDocumentPrefs() {
   const lang = usePrefs((p) => p.lang);
@@ -50,6 +51,7 @@ export function App() {
   const phase = useVault((s) => s.phase);
   const otpPending = useVault((s) => Boolean(s.otpPending));
   const [shareView] = useState(isShareViewer);
+  const [alertView] = useState(isAlertViewer);
   useDocumentPrefs();
   useEffect(boot, []);
 
@@ -64,10 +66,11 @@ export function App() {
   }
 
   // A secure share link (/s/#…) shows only the shared entry: no account, no vault.
-  if (shareView) {
+  // The same for a WhatsApp alert's "not you?" link (/r/#…).
+  if (shareView || alertView) {
     return (
       <>
-        <ShareViewer />
+        {shareView ? <ShareViewer /> : <AlertViewer />}
         <Toasts />
       </>
     );

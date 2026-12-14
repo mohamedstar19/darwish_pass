@@ -1,0 +1,155 @@
+// WhatsApp alerts about the account: a new sign-in, a master password reset or change.
+// Every word in the message comes from this file: the device name a client sends is only matched
+// against known systems and browsers, so nobody can slip a link or text of their own into it.
+import { isIP } from 'node:net';
+
+const SYSTEMS = [
+  ['Android', /Android/i],
+  ['iOS', /iPhone|iPad|iOS/i],
+  ['Windows', /Windows/i],
+  ['macOS', /Mac/i],
+  ['Linux', /Linux/i],
+];
+// Edge and Chrome user agents also say "Safari", and Edge says "Chrome": order matters.
+const BROWSERS = [
+  ['Edge', /\bEdge?\b|Edg\//],
+  ['Chrome', /Chrome/],
+  ['Firefox', /Firefox/],
+  ['Safari', /Safari/],
+];
+
+/** What kind of device signed in, from the client's device name or user agent. */
+export function deviceParts(raw) {
+  const s = String(raw ?? '');
+  const system = SYSTEMS.find(([, re]) => re.test(s))?.[0] ?? null;
+  return {
+    system,
+    phone: system === 'Android' || system === 'iOS',
+    browser: BROWSERS.find(([, re]) => re.test(s))?.[0] ?? null,
+    app: /^Darwish Pass\b/.test(s), // the Android app names itself "Darwish Pass · Android"
+    extension: /\(extension\)/.test(s),
+    installed: /\(app\)/.test(s), // the web vault installed as an app (PWA)
+  };
+}
+
+export function describeDevice(raw, lang) {
+  const d = deviceParts(raw);
+  const ar = lang !== 'en';
+  const kind = ar
+    ? `${d.phone ? 'موبايل' : d.system ? 'كمبيوتر' : 'جهاز'}${d.system ? ` ${d.system}` : ''}`
+    : `${d.system ? `${d.system} ` : ''}${d.phone ? 'phone' : d.system ? 'computer' : 'device'}`;
+  const browser = d.browser ?? (ar ? 'المتصفح' : 'a browser');
+  const via = d.app
+    ? ar ? 'تطبيق درويش باس' : 'the Darwish Pass app'
+    : d.extension
+      ? ar ? `إضافة درويش باس في ${browser}` : `the Darwish Pass extension in ${browser}`
+      : d.installed
+        ? ar ? `الخزنة المثبّتة كتطبيق (${browser})` : `the installed web app (${browser})`
+        : d.browser
+          ? ar ? `متصفح ${d.browser}` : `${d.browser} browser`
+          : ar ? 'متصفح' : 'a browser';
+  return `${kind}${ar ? '، ' : ', '}${via}`;
+}
+
+/** "someone@example.com" → "so•••@example.com" */
+export function maskEmail(email) {
+  const [name, domain] = String(email).split('@');
+  if (!domain) return '•••';
+  return `${name.slice(0, Math.min(2, Math.max(1, name.length - 1)))}•••@${domain}`;
+}
+
+const COUNTRY = /^[A-Z]{2}$/;
+
+/** Where the sign-in came from: IP address and, behind Cloudflare, the country. */
+export function placeText(ip, country, lang) {
+  const parts = [];
+  if (isIP(ip)) parts.push(ip);
+  let name = '';
+  if (country === 'T1') name = lang === 'en' ? 'Tor network' : 'شبكة Tor';
+  else if (COUNTRY.test(country ?? '') && country !== 'XX') {
+    try {
+      name = new Intl.DisplayNames([lang === 'en' ? 'en' : 'ar'], { type: 'region' }).of(country) ?? '';
+    } catch {
+      name = country;
+    }
+  }
+  if (name) parts.push(`(${name})`);
+  return parts.join(' ') || (lang === 'en' ? 'unknown' : 'غير معروف');
+}
+
+export function timeText(ms, lang, timeZone) {
+  const opts = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' };
+  try {
+    return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'ar-EG', { ...opts, timeZone }).format(ms);
+  } catch {
+    return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'ar-EG', opts).format(ms);
+  }
+}
+
+const TEXT = {
+  ar: {
+    login: {
+      head: '*درويش باس: تسجيل دخول جديد*',
+      what: (email) => `تم تسجيل الدخول إلى حسابك ${email}.`,
+      notYou: 'إن لم تكن أنت، أخرِج هذا الجهاز الآن:',
+      then: 'ثم غيّر كلمة المرور الرئيسية من الإعدادات، فمن دخل يعرفها.',
+    },
+    recovery: {
+      head: '*درويش باس: إعادة تعيين كلمة المرور الرئيسية*',
+      what: (email) => `تم تعيين كلمة مرور رئيسية جديدة لحسابك ${email} برمز الاسترداد، وخرجت كل الأجهزة الأخرى.`,
+      notYou: 'إن لم تكن أنت، فشخص ما معه رمز الاسترداد. أخرِج هذا الجهاز الآن:',
+      then: 'ثم عيّن كلمة مرور جديدة برمز الاسترداد، وأنشئ رمز استرداد جديدًا من الإعدادات.',
+    },
+    password: {
+      head: '*درويش باس: تغيير كلمة المرور الرئيسية*',
+      what: (email) => `تم تغيير كلمة المرور الرئيسية لحسابك ${email}، وخرجت كل الأجهزة الأخرى.`,
+      notYou: 'إن لم تكن أنت، أخرِج هذا الجهاز الآن:',
+      then: 'ثم عيّن كلمة مرور جديدة برمز الاسترداد.',
+    },
+    device: 'الجهاز',
+    time: 'الوقت',
+    place: 'المكان',
+    you: 'إن كنت أنت، فلا تفعل شيئًا.',
+  },
+  en: {
+    login: {
+      head: '*Darwish Pass: new sign-in*',
+      what: (email) => `Someone signed in to your account ${email}.`,
+      notYou: 'If this wasn’t you, sign this device out now:',
+      then: 'Then change your master password in Settings: whoever signed in knows it.',
+    },
+    recovery: {
+      head: '*Darwish Pass: master password reset*',
+      what: (email) => `A new master password was set for ${email} with the recovery code, and every other device was signed out.`,
+      notYou: 'If this wasn’t you, someone has your recovery code. Sign this device out now:',
+      then: 'Then set a new master password with the recovery code, and make a new recovery code in Settings.',
+    },
+    password: {
+      head: '*Darwish Pass: master password changed*',
+      what: (email) => `The master password of ${email} was changed, and every other device was signed out.`,
+      notYou: 'If this wasn’t you, sign this device out now:',
+      then: 'Then set a new master password with your recovery code.',
+    },
+    device: 'Device',
+    time: 'Time',
+    place: 'From',
+    you: 'If this was you, there’s nothing to do.',
+  },
+};
+
+/** The WhatsApp message. kind: login | recovery | password. */
+export function alertMessage({ kind, lang, email, device, at, ip, country, link, timeZone }) {
+  const T = TEXT[lang === 'en' ? 'en' : 'ar'];
+  const k = T[kind] ?? T.login;
+  return [
+    k.head,
+    k.what(maskEmail(email)),
+    '',
+    `${T.device}: ${describeDevice(device, lang)}`,
+    `${T.time}: ${timeText(at, lang, timeZone)}`,
+    `${T.place}: ${placeText(ip, country, lang)}`,
+    '',
+    T.you,
+    ...(link ? [k.notYou, link, k.then] : [k.then]),
+  ].join('\n');
+}

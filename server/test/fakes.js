@@ -26,7 +26,8 @@ function serve(handler) {
 
 export async function fakeGateway({ apiKey = 'sk_test_fake', log = false } = {}) {
   const requests = new Map();
-  const state = { sent: [], lastCode: null };
+  // messagesAllowed: darwish-otp's per-client "Allow general messages" switch.
+  const state = { sent: [], lastCode: null, messages: [], messagesAllowed: true };
   const server = await serve((req, res, b) => {
     if (req.headers.authorization !== `Bearer ${apiKey}`) return json(res, 401, { error: { code: 'unauthorized' } });
     if (req.url === '/v1/otp/send') {
@@ -38,6 +39,13 @@ export async function fakeGateway({ apiKey = 'sk_test_fake', log = false } = {})
       state.lastCode = code;
       if (log) console.log(`[fake whatsapp] code for ${b.phone}: ${code}`);
       return json(res, 200, { request_id: id, expires_in: 300 });
+    }
+    if (req.url === '/v1/messages/send') {
+      if (!state.messagesAllowed) return json(res, 403, { error: { code: 'messages_not_enabled' } });
+      if (!/^\+[1-9]\d{7,14}$/.test(b.phone ?? '')) return json(res, 400, { error: { code: 'invalid_phone' } });
+      state.messages.push({ phone: b.phone, text: b.text, key: b.idempotency_key });
+      if (log) console.log(`[fake whatsapp] message to ${b.phone}:\n${b.text}\n`);
+      return json(res, 200, { ok: true, message_id: state.messages.length, status: 'queued', phone: b.phone });
     }
     if (req.url === '/v1/otp/verify') {
       const r = requests.get(b.request_id);

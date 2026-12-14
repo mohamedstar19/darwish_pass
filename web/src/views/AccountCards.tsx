@@ -3,8 +3,8 @@ import { MessageCircle, BadgeCheck } from 'lucide-react';
 import { formatDate, useT, type TKey } from '../i18n';
 import { usePrefs } from '../state/prefs';
 import { useUi } from '../state/ui';
-import { AppError, activateLicense, confirmPhone, disableOtp, refreshSubscription, startPhoneSetup, useVault } from '../state/vault';
-import { Banner, Button, Field, Modal } from '../components/ui';
+import { AppError, activateLicense, confirmPhone, disableOtp, refreshSubscription, setLoginAlerts, startPhoneSetup, useVault } from '../state/vault';
+import { Banner, Button, Field, Modal, Toggle } from '../components/ui';
 
 const errKey = (e: unknown) => `err_${e instanceof AppError ? e.code : 'generic'}` as TKey;
 const DAY = 86_400_000;
@@ -46,6 +46,19 @@ export function WhatsAppCard() {
               <MessageCircle size={18} aria-hidden />
               <span>{t('otpOnBody', { phone: isolate(otp.phoneHint ?? '') })}</span>
             </p>
+            <div className="alert-toggle">
+              <Toggle
+                label={t('alertsToggle')}
+                checked={otp.alerts !== false}
+                onChange={(on) =>
+                  void run(async () => {
+                    await setLoginAlerts(on);
+                    toast(t(on ? 'alertsOn' : 'alertsOff'));
+                  })
+                }
+              />
+              <p className="muted field-hint">{t('alertsHint')}</p>
+            </div>
             <div className="row-actions">
               <Button onClick={() => setDisabling(true)}>{t('otpTurnOff')}</Button>
             </div>

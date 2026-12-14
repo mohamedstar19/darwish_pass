@@ -99,6 +99,91 @@ test('WhatsApp code: add a number, then every new device needs a code', async (t
   assert.ok((await call('POST', '/api/auth/login', { email: acc.email, authKey: acc.authKey })).body.token);
 });
 
+async function confirmNumber(call, gw, acc) {
+  const start = await call('POST', '/api/account/phone', { phone: '01012345678', lang: 'ar' }, acc.token);
+  const done = await call('POST', '/api/account/phone/verify', { challenge: start.body.challenge, code: gw.state.lastCode }, acc.token);
+  assert.equal(done.status, 200);
+  assert.equal(done.body.otp.alerts, true, 'alerts are on by default');
+  return done.body.trustToken;
+}
+
+test('WhatsApp alert at every sign-in, with a link that signs that device out', async (t) => {
+  const { app, call, gw } = await setup(t);
+  const acc = await register(call);
+  const trust = await confirmNumber(call, gw, acc);
+  assert.equal(gw.state.messages.length, 0, 'confirming the number sends no alert');
+
+  // A remembered device signs in without a code: the alert is the owner's only sign of it.
+  const res = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    headers: { host: 'pass.example.test' },
+    payload: { email: acc.email, authKey: acc.authKey, trustToken: trust, lang: 'ar', device: 'Chrome · Windows *Not you? Reset at* http://evil.example/reset' },
+  });
+  const session = res.json().token;
+  assert.ok(session);
+  await app.alertsSettled();
+  const m = gw.state.messages.at(-1);
+  assert.equal(m.phone, '+201012345678');
+  assert.match(m.text, /تسجيل دخول جديد/);
+  assert.match(m.text, /كمبيوتر Windows، متصفح Chrome/);
+  assert.match(m.text, /ow•••@example\.test/);
+  assert.doesNotMatch(m.text, /evil|Reset/, 'nothing the client sends reaches the message as text');
+  const token = m.text.match(/https?:\/\/pass\.example\.test\/r\/#([A-Za-z0-9_-]{43})/)?.[1];
+  assert.ok(token, m.text);
+
+  const info = await call('GET', `/api/alerts/${token}`);
+  assert.equal(info.body.kind, 'login');
+  assert.equal(info.body.device.en, 'Windows computer, Chrome browser');
+  assert.equal(info.body.signedOut, false);
+  assert.equal((await call('GET', '/api/account', null, session)).status, 200);
+
+  // "Not you?" signs that session out, and remembered devices need the code again.
+  assert.equal((await call('POST', `/api/alerts/${token}/signout`)).status, 200);
+  assert.equal((await call('GET', '/api/account', null, session)).status, 401);
+  assert.equal((await call('GET', `/api/alerts/${token}`)).body.signedOut, true);
+  assert.equal((await call('POST', `/api/alerts/${token}/signout`)).status, 200, 'pressing it twice is fine');
+  assert.equal((await call('GET', '/api/account', null, acc.token)).status, 200, 'the owner stays signed in');
+  const again = await call('POST', '/api/auth/login', { email: acc.email, authKey: acc.authKey, trustToken: trust, lang: 'en' });
+  assert.equal(again.body.otpRequired, true);
+  assert.equal((await call('GET', '/api/alerts/nope')).status, 404);
+  assert.equal((await call('POST', `/api/alerts/${'a'.repeat(43)}/signout`)).status, 404);
+
+  // A sign-in with the WhatsApp code alerts too, in the language of the last sign-in.
+  const before = gw.state.messages.length;
+  const ok = await call('POST', '/api/auth/login/otp', { challenge: again.body.challenge, code: gw.state.lastCode, trust: true, device: 'Darwish Pass · Android' });
+  assert.ok(ok.body.token);
+  await app.alertsSettled();
+  assert.equal(gw.state.messages.length, before + 1);
+  assert.match(gw.state.messages.at(-1).text, /new sign-in/);
+  assert.match(gw.state.messages.at(-1).text, /Android phone, the Darwish Pass app/);
+
+  // Turned off: sign-ins send nothing.
+  assert.equal((await call('POST', '/api/account/alerts', { on: 'yes' }, acc.token)).status, 400);
+  assert.equal((await call('POST', '/api/account/alerts', { on: false }, acc.token)).body.otp.alerts, false);
+  const n = gw.state.messages.length;
+  assert.ok((await call('POST', '/api/auth/login', { email: acc.email, authKey: acc.authKey, trustToken: ok.body.trustToken })).body.token);
+  await app.alertsSettled();
+  assert.equal(gw.state.messages.length, n);
+});
+
+test('alerts: a gateway that refuses messages never blocks a sign-in; a password change is reported', async (t) => {
+  const { app, call, gw } = await setup(t);
+  const acc = await register(call);
+  const trust = await confirmNumber(call, gw, acc);
+  gw.state.messagesAllowed = false; // "Allow general messages" off in darwish-otp
+  const r = await call('POST', '/api/auth/login', { email: acc.email, authKey: acc.authKey, trustToken: trust });
+  assert.ok(r.body.token);
+  await app.alertsSettled();
+  assert.equal(gw.state.messages.length, 0);
+
+  gw.state.messagesAllowed = true;
+  const ch = await call('POST', '/api/account/password', { authKey: acc.authKey, kdf: kdf(), protectedKey: blob('vk2'), newAuthKey: key() }, acc.token);
+  assert.equal(ch.status, 200, JSON.stringify(ch.body));
+  await app.alertsSettled();
+  assert.match(gw.state.messages.at(-1).text, /تغيير كلمة المرور الرئيسية/);
+});
+
 test('a login challenge locks after too many wrong codes', async (t) => {
   const { call, gw } = await setup(t);
   const acc = await register(call);

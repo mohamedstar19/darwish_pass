@@ -12,6 +12,8 @@ module.exports = {
         PORT: 3060,
         HOST: '127.0.0.1',
         TRUST_PROXY: 'true',
+        // The address in WhatsApp sign-in alerts (their "not you?" link).
+        PUBLIC_URL: 'https://pass.darwish-tech.com',
         // Switch to "closed" after creating your account(s), then: pm2 restart darwish-pass --update-env
         REGISTRATION: 'open',
         LOG_LEVEL: 'warn',

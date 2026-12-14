@@ -4,6 +4,7 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { createHash, createHmac } from 'node:crypto';
 import { openDb, tx } from './db.js';
+import { alertMessage, describeDevice, placeText } from './alerts.js';
 import { licensorClient, normalizePhone, otpClient, phoneHint } from './integrations.js';
 import {
   HttpError,
@@ -131,6 +132,7 @@ export function buildApp(config) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     sessionByToken: db.prepare('SELECT * FROM sessions WHERE token_hash = ?'),
+    sessionById: db.prepare('SELECT id FROM sessions WHERE id = ?'),
     touchSession: db.prepare('UPDATE sessions SET last_seen = ?, expires_at = ?, ip = ? WHERE id = ?'),
     listSessions: db.prepare(
       'SELECT id, device, ip, created_at, last_seen FROM sessions WHERE user_id = ? ORDER BY last_seen DESC',
@@ -166,6 +168,15 @@ export function buildApp(config) {
     deleteShare: db.prepare('DELETE FROM shares WHERE id = ?'),
     deleteOwnShare: db.prepare('DELETE FROM shares WHERE id = ? AND user_id = ?'),
     purgeShares: db.prepare('DELETE FROM shares WHERE expires_at < ? OR views_left < 1'),
+    setLang: db.prepare('UPDATE users SET lang = ? WHERE id = ?'),
+    setLoginAlerts: db.prepare('UPDATE users SET login_alerts = ?, updated_at = ? WHERE id = ?'),
+    insertAlert: db.prepare(
+      `INSERT INTO login_alerts (token_hash, user_id, session_id, kind, device, ip, country, created_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ),
+    alertByHash: db.prepare('SELECT * FROM login_alerts WHERE token_hash = ?'),
+    useAlert: db.prepare('UPDATE login_alerts SET used_at = ? WHERE token_hash = ?'),
+    purgeAlerts: db.prepare('DELETE FROM login_alerts WHERE expires_at < ?'),
   };
 
   const otp = otpClient(config, app.log);
@@ -176,17 +187,62 @@ export function buildApp(config) {
     q.purgeSessions.run(now);
     q.purgeTrusted.run(now);
     q.purgeShares.run(now);
+    q.purgeAlerts.run(now);
     for (const [id, c] of challenges) if (now - c.createdAt > CHALLENGE_TTL) challenges.delete(id);
   }, 10 * 60 * 1000);
   purge.unref?.();
   app.addHook('onClose', async () => clearInterval(purge));
 
-  function createSession(req, userId) {
+  /** A new signed-in session. kind: login | recovery (a new master password), or null for none. */
+  function createSession(req, userId, kind = null) {
     const token = newToken();
     const now = Date.now();
     const device = cleanText(req.body?.device, 80) || cleanText(req.headers['user-agent'], 80);
-    q.insertSession.run(newId(), userId, sha256(token), device, clientIp(req), now, now, now + config.sessionDays * DAY);
+    const id = newId();
+    q.insertSession.run(id, userId, sha256(token), device, clientIp(req), now, now, now + config.sessionDays * DAY);
+    if (kind) alertOwner(req, userId, id, kind, device);
     return token;
+  }
+
+  // ---------- WhatsApp alerts ----------
+  // Sent to the verified number (the one that gets sign-in codes) unless turned off in Settings.
+  // Sending happens after the answer; a gateway problem never blocks a sign-in.
+  const ALERT_DAYS = 7;
+  const ALERT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+  const pendingAlerts = new Set();
+  app.decorate('alertsSettled', () => Promise.all([...pendingAlerts]));
+
+  function rememberLang(req, user) {
+    const lang = req.body?.lang;
+    if ((lang === 'ar' || lang === 'en') && lang !== user.lang) q.setLang.run(lang, user.id);
+  }
+
+  function publicBase(req) {
+    if (config.publicUrl) return config.publicUrl;
+    const host = String(req.headers.host ?? '');
+    if (!/^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(host)) return '';
+    const proto = config.trustProxy ? String(req.headers['x-forwarded-proto'] ?? 'https').split(',')[0].trim() : req.protocol;
+    return `${proto === 'http' ? 'http' : 'https'}://${host}`;
+  }
+
+  function alertOwner(req, userId, sessionId, kind, device) {
+    if (!otp) return;
+    const user = q.userById.get(userId);
+    if (!user?.phone || !user.login_alerts) return;
+    const token = newToken();
+    const now = Date.now();
+    const ip = clientIp(req);
+    const cc = config.trustProxy ? String(req.headers['cf-ipcountry'] ?? '').toUpperCase() : '';
+    const country = /^[A-Z][A-Z0-9]$/.test(cc) ? cc : '';
+    q.insertAlert.run(sha256(token), user.id, sessionId, kind, device, ip, country, now, now + ALERT_DAYS * DAY);
+    const base = publicBase(req);
+    const text = alertMessage({
+      kind, lang: user.lang, email: user.email, device, at: now, ip, country,
+      link: base ? `${base}/r/#${token}` : '', timeZone: config.timeZone,
+    });
+    const sending = otp.message(user.phone, text, `dp-${kind}-${sessionId}`);
+    pendingAlerts.add(sending);
+    void sending.finally(() => pendingAlerts.delete(sending));
   }
 
   function publicUser(u) {
@@ -200,7 +256,7 @@ export function buildApp(config) {
   const challenges = new Map();
 
   function otpInfo(u) {
-    return { available: Boolean(otp), enabled: Boolean(u.otp_enabled && u.phone), phoneHint: phoneHint(u.phone) };
+    return { available: Boolean(otp), enabled: Boolean(u.otp_enabled && u.phone), phoneHint: phoneHint(u.phone), alerts: Boolean(u.login_alerts) };
   }
 
   async function sendCode(req, userId, phone, purpose) {
@@ -350,11 +406,12 @@ export function buildApp(config) {
     const user = q.userByEmail.get(email);
     const ok = await verifySecret(b.authKey, user?.auth_hash ?? 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=');
     if (!user || !ok) throw new HttpError(401, 'invalid_credentials');
+    rememberLang(req, user);
     // Second step: a WhatsApp code, unless this device was trusted after an earlier code.
     if (user.otp_enabled && user.phone && !isTrusted(user.id, b.trustToken)) {
       return { otpRequired: true, ...(await sendCode(req, user.id, user.phone, 'login')) };
     }
-    const token = createSession(req, user.id);
+    const token = createSession(req, user.id, 'login');
     return { token, user: publicUser(user), kdf: JSON.parse(user.kdf), protectedKey: user.protected_key };
   });
 
@@ -365,7 +422,7 @@ export function buildApp(config) {
     await checkCode(b.challenge, c, b.code);
     const user = q.userById.get(c.userId);
     if (!user) throw new HttpError(401, 'invalid_credentials');
-    const token = createSession(req, user.id);
+    const token = createSession(req, user.id, 'login');
     const trustToken = b.trust ? trustDevice(req, user.id) : undefined;
     return { token, trustToken, user: publicUser(user), kdf: JSON.parse(user.kdf), protectedKey: user.protected_key };
   });
@@ -409,7 +466,7 @@ export function buildApp(config) {
       q.updateMaster.run(JSON.stringify(kdf), authHash, protectedKey, Date.now(), user.id);
       q.deleteAllSessions.run(user.id);
     });
-    const token = createSession(req, user.id);
+    const token = createSession(req, user.id, 'recovery');
     return { token, user: publicUser(user), kdf, protectedKey };
   });
 
@@ -442,6 +499,39 @@ export function buildApp(config) {
     return { data: s.data, expiresAt: s.expires_at, viewsLeft: s.views_left - 1 };
   });
 
+  // ---------- "not you?" links from WhatsApp alerts (public side) ----------
+  // The token comes from the link's #part. It can only sign out the session that caused the alert
+  // (and forget the devices trusted to skip the WhatsApp code), nothing else.
+  function liveAlert(req) {
+    limit(req, 'alert', 30, 15 * 60 * 1000);
+    const token = String(req.params.token ?? '');
+    const a = ALERT_TOKEN.test(token) ? q.alertByHash.get(sha256(token)) : undefined;
+    if (!a || a.expires_at < Date.now()) throw new HttpError(404, 'alert_gone');
+    return a;
+  }
+
+  app.get('/api/alerts/:token', async (req) => {
+    const a = liveAlert(req);
+    return {
+      kind: a.kind,
+      at: a.created_at,
+      device: { ar: describeDevice(a.device, 'ar'), en: describeDevice(a.device, 'en') },
+      place: { ar: placeText(a.ip, a.country, 'ar'), en: placeText(a.ip, a.country, 'en') },
+      signedOut: Boolean(a.used_at) || !q.sessionById.get(a.session_id),
+    };
+  });
+
+  // POST, so a link preview can't do it.
+  app.post('/api/alerts/:token/signout', async (req) => {
+    const a = liveAlert(req);
+    tx(db, () => {
+      q.deleteSession.run(a.session_id, a.user_id);
+      q.deleteTrusted.run(a.user_id);
+      if (!a.used_at) q.useAlert.run(Date.now(), a.token_hash);
+    });
+    return { ok: true };
+  });
+
   // ---------- authenticated routes ----------
   app.register(async (auth) => {
     auth.addHook('preHandler', requireAuth);
@@ -467,6 +557,7 @@ export function buildApp(config) {
     auth.post('/api/account/phone', async (req) => {
       const phone = normalizePhone(req.body?.phone);
       if (!phone) throw new HttpError(400, 'invalid_phone');
+      rememberLang(req, q.userById.get(req.userId));
       return sendCode(req, req.userId, phone, 'phone');
     });
 
@@ -488,6 +579,13 @@ export function buildApp(config) {
         q.deleteTrusted.run(user.id);
       });
       return { otp: otpInfo(q.userById.get(user.id)) };
+    });
+
+    // WhatsApp message at every sign-in: on by default once a number is confirmed.
+    auth.post('/api/account/alerts', async (req) => {
+      if (typeof req.body?.on !== 'boolean') throw new HttpError(400, 'invalid_request');
+      q.setLoginAlerts.run(req.body.on ? 1 : 0, Date.now(), req.userId);
+      return { otp: otpInfo(q.userById.get(req.userId)) };
     });
 
     // Subscription: current state (refreshed from licensor), and activating a licence key.
@@ -534,6 +632,7 @@ export function buildApp(config) {
         q.updateMaster.run(JSON.stringify(kdf), authHash, protectedKey, Date.now(), user.id);
         q.deleteOtherSessions.run(user.id, req.session.id);
       });
+      alertOwner(req, user.id, req.session.id, 'password', req.session.device);
       return { ok: true, kdf, protectedKey };
     });
 
@@ -685,6 +784,8 @@ export function buildApp(config) {
     // Secure share links: /s/#<id>.<key> opens the viewer inside the web app.
     app.get('/s', (req, reply) => reply.redirect('/s/'));
     app.get('/s/', (req, reply) => appIndex(reply));
+    app.get('/r', (req, reply) => reply.redirect('/r/'));
+    app.get('/r/', (req, reply) => appIndex(reply));
   }
   const siteHtml = hasSite ? versionedPage(config.siteDir) : null;
   app.get('/', (req, reply) => {

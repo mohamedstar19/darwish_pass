@@ -675,6 +675,15 @@ export async function confirmPhone(challenge: string, code: string) {
   }
 }
 
+export async function setLoginAlerts(on: boolean) {
+  try {
+    const res = await authed(() => api.setLoginAlerts(on));
+    set({ otp: res.otp });
+  } catch (e) {
+    throw toAppError(e);
+  }
+}
+
 export async function disableOtp(password: string) {
   const acc = get().account;
   if (!acc) throw new AppError('generic');

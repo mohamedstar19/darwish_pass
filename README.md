@@ -31,6 +31,7 @@ Features:
 - Change reminders: every 30, 90, 180 or 365 days per entry, shown in the entry and in the security report.
 - Password history for every entry (last 15 passwords).
 - Import from Google Password Manager, Bitwarden, LastPass, Firefox or any CSV. Export to CSV or to an encrypted backup file.
+- WhatsApp sign-in alerts: with a confirmed WhatsApp number, every sign-in, master-password reset and master-password change sends a message to that number. It says which device it was (computer or phone, system, browser or app), when and from which IP and country, with a "not you?" link that signs that device out and makes remembered devices ask for the WhatsApp code again. The device is described only from known system and browser names, so nothing a client sends reaches the message as text. On by default, with a switch in Settings. Messages go through darwish-otp's `POST /v1/messages/send`, which must be allowed for the client in its dashboard; if it isn't, sign-in still works and no message is sent.
 - Auto-lock, clipboard auto-clear, trash with a 30-day restore, a list of signed-in devices that you can revoke one by one, and a recovery code.
 - Works offline from an encrypted local copy.
 
@@ -151,6 +152,8 @@ It runs under PM2 on a Linux server, published through a Cloudflare Tunnel (or a
 
 If the new subdomain does not resolve from the LAN right away, test it with `curl --resolve pass.darwish-tech.com:443:<IP from 8.8.8.8> https://pass.darwish-tech.com/api/health` before you assume the route is broken.
 
+WhatsApp sign-in alerts link to `PUBLIC_URL` (set in `ecosystem.config.cjs`) and show the time in `TIME_ZONE` (default `Africa/Cairo`).
+
 Data lives in `server/data/`: `vault.db` holds encrypted records, and `server-secret` holds a random key used to hide whether an email has an account. Back up the whole folder, for example to a NAS.
 
 On a phone, open `/app/` and tap **Install app** (Android, or Chrome/Edge on desktop). On iPhone, tap Share, then **Add to Home Screen**.
@@ -163,6 +166,5 @@ On a phone, open `/app/` and tap **Install app** (Android, or Chrome/Edge on des
 - **Play Store release** of the Android app (release signing key, store listing).
 - **Firefox extension.** Same code, with a Firefox-specific manifest.
 - Two-step sign-in for the account itself (TOTP), on top of the master password.
-- A WhatsApp alert for a new sign-in. This needs a "send a message" call in darwish-otp, which today only sends and checks codes.
 - Sharing entries with family or staff (per-entry keys encrypted to each person's public key).
 - Passkeys support.

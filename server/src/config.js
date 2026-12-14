@@ -52,6 +52,10 @@ export function loadConfig(overrides = {}) {
     subscribeUrl: overrides.subscribeUrl ?? process.env.SUBSCRIBE_URL ?? '',
     // Origins of the native apps' pages. The Android app (Capacitor) runs at https://localhost.
     appOrigins: overrides.appOrigins ?? (process.env.APP_ORIGINS ?? 'https://localhost').split(',').map((s) => s.trim()).filter(Boolean),
+    // The vault's public address, for links in WhatsApp alerts. Empty: taken from the request.
+    publicUrl: (overrides.publicUrl ?? process.env.PUBLIC_URL ?? '').replace(/\/+$/, ''),
+    // Times in WhatsApp alerts are written in this time zone.
+    timeZone: overrides.timeZone ?? process.env.TIME_ZONE ?? 'Africa/Cairo',
     logger: overrides.logger ?? process.env.LOG_LEVEL ?? 'info',
   };
 }

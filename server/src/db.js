@@ -61,6 +61,22 @@ CREATE TABLE IF NOT EXISTS shares (
   views_left  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS shares_user ON shares(user_id);
+
+-- WhatsApp alerts about the account. The token (only its hash is kept) is in the alert's
+-- "not you?" link and can do one thing: sign out the session that triggered the alert.
+CREATE TABLE IF NOT EXISTS login_alerts (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_id  TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  device      TEXT NOT NULL DEFAULT '',
+  ip          TEXT NOT NULL DEFAULT '',
+  country     TEXT NOT NULL DEFAULT '',
+  created_at  INTEGER NOT NULL,
+  expires_at  INTEGER NOT NULL,
+  used_at     INTEGER
+);
+CREATE INDEX IF NOT EXISTS login_alerts_user ON login_alerts(user_id);
 `;
 
 // Columns added after the first release; added in place on older databases.
@@ -72,6 +88,8 @@ const USER_COLUMNS = {
   sub_until: 'INTEGER',                // trial end or licence expiry, ms
   sub_reason: 'TEXT',
   sub_checked_at: 'INTEGER',
+  login_alerts: 'INTEGER NOT NULL DEFAULT 1', // WhatsApp message at every sign-in (needs a verified number)
+  lang: 'TEXT',                        // ar | en, for messages; from the last sign-in
 };
 
 export function openDb(file) {

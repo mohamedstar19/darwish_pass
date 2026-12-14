@@ -40,6 +40,17 @@ export interface OtpInfo {
   available: boolean;
   enabled: boolean;
   phoneHint: string | null;
+  /** A WhatsApp message at every sign-in (to the same number). */
+  alerts?: boolean;
+}
+
+/** What a WhatsApp alert's "not you?" link shows. */
+export interface AlertInfo {
+  kind: 'login' | 'recovery' | 'password';
+  at: number;
+  device: { ar: string; en: string };
+  place: { ar: string; en: string };
+  signedOut: boolean;
 }
 
 export interface Subscription {
@@ -170,6 +181,9 @@ export const api = {
     call<ShareRow & { meta?: undefined }>('POST', '/api/shares', body),
   shares: () => call<{ shares: (ShareRow & { meta: string })[] }>('GET', '/api/shares'),
   revokeShare: (id: string) => call<{ ok: boolean }>('DELETE', `/api/shares/${encodeURIComponent(id)}`),
+  setLoginAlerts: (on: boolean) => call<{ otp: OtpInfo }>('POST', '/api/account/alerts', { on }),
+  alertInfo: (token: string) => call<AlertInfo>('GET', `/api/alerts/${encodeURIComponent(token)}`),
+  alertSignOut: (token: string) => call<{ ok: true }>('POST', `/api/alerts/${encodeURIComponent(token)}/signout`),
   peekShare: (id: string) => call<{ expiresAt: number; viewsLeft: number }>('GET', `/api/shares/${encodeURIComponent(id)}`),
   openShare: (id: string) => call<{ data: string; expiresAt: number; viewsLeft: number }>('POST', `/api/shares/${encodeURIComponent(id)}/open`),
   sessions: () => call<{ current: string; sessions: SessionInfo[] }>('GET', '/api/sessions'),

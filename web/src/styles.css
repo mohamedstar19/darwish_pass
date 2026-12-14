@@ -2122,3 +2122,32 @@ a {
 .prompt-form p {
   margin: 0;
 }
+
+/* ---------- WhatsApp sign-in alerts ---------- */
+.alert-toggle {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.alert-toggle .field-hint {
+  margin: 0;
+}
+.alert-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.45rem 1rem;
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+}
+.alert-facts dt {
+  color: var(--text-2);
+}
+.alert-facts dd {
+  margin: 0;
+  font-weight: 600;
+}

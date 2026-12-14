@@ -42,6 +42,20 @@ export function otpClient(config, log) {
       log.warn({ status: r.status, code }, 'otp gateway refused to send');
       throw new HttpError(503, 'otp_unavailable');
     },
+    /**
+     * A plain WhatsApp message (an account alert). Never throws: returns true when queued.
+     * The gateway client needs "Allow general messages" on in darwish-otp's admin.
+     */
+    async message(phone, text, idempotencyKey) {
+      try {
+        const r = await post(`${base}/v1/messages/send`, { phone, text, idempotency_key: idempotencyKey }, auth);
+        if (r.status === 200 && r.json?.ok !== false) return true;
+        log.warn({ status: r.status, code: r.json?.error?.code }, 'whatsapp alert refused by the gateway');
+      } catch (e) {
+        log.warn({ err: e.message }, 'otp gateway unreachable (alert)');
+      }
+      return false;
+    },
     /** true, or the reason: wrong_code | expired | locked | already_used */
     async verify(requestId, code) {
       let r;
