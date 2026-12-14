@@ -90,6 +90,8 @@ const USER_COLUMNS = {
   sub_checked_at: 'INTEGER',
   login_alerts: 'INTEGER NOT NULL DEFAULT 1', // WhatsApp message at every sign-in (needs a verified number)
   lang: 'TEXT',                        // ar | en, for messages; from the last sign-in
+  license_req_id: 'INTEGER',           // this account's activation request in licensor
+  license_req_state: 'TEXT',           // pending | approved | rejected | gone
 };
 
 export function openDb(file) {

@@ -104,6 +104,25 @@ export function licensorClient(config, log) {
       log.warn({ status: r.status }, 'licensor check failed');
       throw new Error('licensor_unavailable');
     },
+    /** Files an activation request for this account: it shows in licensor's requests, with its alert.
+     * The same account again gets the same request back. { requestId, status, licenseKey }; throws on outage. */
+    async requestLicense(machineId, machineName, note) {
+      const r = await post(`${base}/api/request-license`, { productId, machineId, machineName, customerNote: note });
+      if (r.status === 200 && Number.isInteger(r.json?.requestId)) {
+        return { requestId: r.json.requestId, status: String(r.json.status), licenseKey: r.json.licenseKey ?? null };
+      }
+      log.warn({ status: r.status }, 'licensor activation request failed');
+      throw new Error('licensor_unavailable');
+    },
+    /** pending | approved (with its licenseKey) | rejected | gone (deleted in licensor). Throws on outage. */
+    async requestStatus(requestId) {
+      const res = await fetch(`${base}/api/request-license/status/${encodeURIComponent(requestId)}`, { signal: AbortSignal.timeout(TIMEOUT) });
+      if (res.status === 404) return { status: 'gone', licenseKey: null };
+      const json = await res.json().catch(() => null);
+      if (res.status === 200 && json?.status) return { status: String(json.status), licenseKey: json.licenseKey ?? null };
+      log.warn({ status: res.status }, 'licensor request status failed');
+      throw new Error('licensor_unavailable');
+    },
   };
 }
 

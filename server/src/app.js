@@ -154,6 +154,7 @@ export function buildApp(config) {
     setPhone: db.prepare('UPDATE users SET phone = ?, otp_enabled = ?, updated_at = ? WHERE id = ?'),
     setLicense: db.prepare('UPDATE users SET license_key = ?, updated_at = ? WHERE id = ?'),
     setSub: db.prepare('UPDATE users SET sub_state = ?, sub_until = ?, sub_reason = ?, sub_checked_at = ? WHERE id = ?'),
+    setLicenseReq: db.prepare('UPDATE users SET license_req_id = ?, license_req_state = ? WHERE id = ?'),
     insertTrusted: db.prepare(
       'INSERT INTO trusted_devices (id, user_id, token_hash, device, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
     ),
@@ -311,10 +312,32 @@ export function buildApp(config) {
   // Stable per e-mail, so deleting and re-creating an account does not restart the trial.
   const machineIdFor = (u) => 'dp-' + createHmac('sha256', config.secret).update('licensor:' + u.email).digest('hex').slice(0, 24);
 
+  // Every account is also an activation request in licensor, so each new customer shows up there,
+  // with licensor's new-request alert. The free trial runs meanwhile. When the owner approves the
+  // request in licensor, the key it issues is picked up here and the account switches to it.
+  const requestName = (u) => (u.name ? `${u.name} — ${u.email}` : u.email).slice(0, 200);
+  const requestNote = (trialUntil) =>
+    `درويش باس: حساب جديد. التجربة المجانية حتى ${new Date(trialUntil).toISOString().slice(0, 10)}`;
+
   async function subscription(u, force = false) {
     if (!licensor) return { state: 'off' };
     const now = Date.now();
     let { sub_state: state, sub_until: until, sub_reason: reason } = u;
+    let hasKey = Boolean(u.license_key);
+    const request = { id: u.license_req_id ?? null, state: u.license_req_state ?? null };
+    const noteRequest = (id, st) => {
+      [request.id, request.state] = [id, st];
+      q.setLicenseReq.run(id, st, u.id);
+    };
+    /** A key from an approved request becomes this account's licence if licensor says it's good. */
+    const adopt = async (key, machine) => {
+      const r = key ? await licensor.check(key, machine) : null;
+      if (!r?.valid) return false;
+      q.setLicense.run(key, now, u.id);
+      hasKey = true;
+      [state, until, reason] = ['active', r.expiresAt, null];
+      return true;
+    };
     const stale = !u.sub_checked_at || now - u.sub_checked_at > SUB_FRESH;
     // A licence end date is exact; a trial is re-checked with licensor at least every 6 hours.
     const ranOut = state === 'active' && until && until < now;
@@ -325,8 +348,25 @@ export function buildApp(config) {
           const r = await licensor.check(u.license_key, machine);
           [state, until, reason] = r.valid ? ['active', r.expiresAt, null] : ['expired', until, r.reason || 'license_invalid'];
         } else {
-          const t = await licensor.trial(machine);
-          [state, until, reason] = [t.expired ? 'expired' : 'trial', t.until, t.expired ? 'trial_ended' : null];
+          let approved = null;
+          if (request.state === 'pending') {
+            const r = await licensor.requestStatus(request.id).catch(() => null);
+            if (r && r.status !== request.state) noteRequest(request.id, r.status);
+            if (r?.status === 'approved') approved = r.licenseKey;
+          }
+          if (!(await adopt(approved, machine))) {
+            const t = await licensor.trial(machine);
+            [state, until, reason] = [t.expired ? 'expired' : 'trial', t.until, t.expired ? 'trial_ended' : null];
+            if (!request.id) {
+              // Not sent yet (new account, or licensor was busy last time): sent now, or at the next check.
+              const r = await licensor.requestLicense(machine, requestName(u), requestNote(t.until)).catch(() => null);
+              if (r) {
+                noteRequest(r.requestId, r.status);
+                // Same e-mail as an account that was already approved: that licence carries over.
+                if (r.status === 'approved') await adopt(r.licenseKey, machine);
+              }
+            }
+          }
         }
         q.setSub.run(state, until ?? null, reason ?? null, now, u.id);
       } catch {
@@ -335,7 +375,14 @@ export function buildApp(config) {
         if (ranOut) state = 'expired';
       }
     }
-    return { state, until: until ?? null, reason: reason ?? null, hasKey: Boolean(u.license_key), subscribeUrl: config.subscribeUrl || null };
+    return {
+      state,
+      until: until ?? null,
+      reason: reason ?? null,
+      hasKey,
+      request: request.id ? request : null,
+      subscribeUrl: config.subscribeUrl || null,
+    };
   }
 
   async function assertWritable(userId) {

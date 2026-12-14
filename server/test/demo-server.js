@@ -4,6 +4,7 @@
 // Control port (port + 1), for flipping the fake licence server:
 //   /code  last WhatsApp code     /expire  trial ends     /renew  trial back
 //   /down  licensor outage        /up      licensor back
+//   /approve  approve the newest activation request (1 year)    /reject  reject it
 import { createServer } from 'node:http';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
@@ -35,6 +36,9 @@ const actions = {
   '/renew': () => ((lic.state.trialExpired = false), 'trial back'),
   '/down': () => ((lic.state.down = true), 'licensor down'),
   '/up': () => ((lic.state.down = false), 'licensor up'),
+  '/approve': () => lic.approve() ?? 'no pending request',
+  '/reject': () => (lic.reject() ? 'rejected' : 'no pending request'),
+  '/requests': () => JSON.stringify(lic.state.requests),
 };
 createServer((req, res) => res.end(String(actions[req.url]?.() ?? 'unknown'))).listen(port + 1, '127.0.0.1');
 console.log(`Demo: http://localhost:${port}/app/  (control: http://127.0.0.1:${port + 1}/code)`);

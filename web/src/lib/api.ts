@@ -58,6 +58,8 @@ export interface Subscription {
   until?: number | null;
   reason?: string | null;
   hasKey?: boolean;
+  /** This account's activation request in licensor: approving it there activates the account. */
+  request?: { id: number; state: 'pending' | 'approved' | 'rejected' | 'gone' } | null;
   subscribeUrl?: string | null;
 }
 

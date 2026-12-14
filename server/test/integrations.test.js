@@ -253,6 +253,63 @@ test('subscription: trial, read-only after it ends, licence key unlocks', async 
   assert.equal((await put('a2')).status, 200);
 });
 
+test('every account files an activation request in licensor; approving it there activates the account', async (t) => {
+  const { call, lic } = await setup(t);
+  const acc = await register(call, 'new.customer@example.test');
+  const first = await call('GET', '/api/account', undefined, acc.token);
+  assert.equal(first.body.subscription.state, 'trial');
+  assert.deepEqual(first.body.subscription.request, { id: 1, state: 'pending' });
+  assert.equal(lic.state.requests.length, 1);
+  const [req] = lic.state.requests;
+  assert.equal(req.machineName, 'T — new.customer@example.test');
+  assert.match(req.note, /^درويش باس: حساب جديد\. التجربة المجانية حتى \d{4}-\d{2}-\d{2}$/);
+
+  // Waiting for the owner: the trial goes on, and nothing is filed twice.
+  const waiting = await call('GET', '/api/account/subscription', undefined, acc.token);
+  assert.equal(waiting.body.subscription.state, 'trial');
+  assert.equal(lic.state.requests.length, 1);
+
+  const licenceKey = lic.approve(1, 30);
+  const s = await call('GET', '/api/account/subscription', undefined, acc.token);
+  assert.equal(s.body.subscription.state, 'active');
+  assert.equal(s.body.subscription.hasKey, true);
+  assert.deepEqual(s.body.subscription.request, { id: 1, state: 'approved' });
+  assert.ok(Math.abs(s.body.subscription.until - (Date.now() + 30 * 86_400_000)) < 60_000);
+  assert.ok(!JSON.stringify(s.body).includes(licenceKey), 'the key itself never goes to the app');
+  const put = await call('PUT', '/api/records/item/r1', { data: blob(), baseRevision: 0 }, acc.token);
+  assert.equal(put.status, 200);
+});
+
+test('activation request: sent later when licensor is busy; rejected or deleted leaves the trial running', async (t) => {
+  const { call, lic } = await setup(t);
+  lic.state.busy = true;
+  const acc = await register(call);
+  const first = await call('GET', '/api/account', undefined, acc.token);
+  assert.equal(first.body.subscription.state, 'trial');
+  assert.equal(first.body.subscription.request, null);
+
+  lic.state.busy = false;
+  const later = await call('GET', '/api/account/subscription', undefined, acc.token);
+  assert.deepEqual(later.body.subscription.request, { id: 1, state: 'pending' });
+
+  lic.reject(1);
+  const rejected = await call('GET', '/api/account/subscription', undefined, acc.token);
+  assert.equal(rejected.body.subscription.state, 'trial');
+  assert.deepEqual(rejected.body.subscription.request, { id: 1, state: 'rejected' });
+  await call('GET', '/api/account/subscription', undefined, acc.token);
+  assert.equal(lic.state.requests.length, 1, 'a rejected request is not filed again');
+
+  const other = await register(call, 'second@example.test');
+  await call('GET', '/api/account', undefined, other.token);
+  assert.equal(lic.state.requests.length, 2);
+  lic.remove(2);
+  const gone = await call('GET', '/api/account/subscription', undefined, other.token);
+  assert.equal(gone.body.subscription.state, 'trial');
+  assert.deepEqual(gone.body.subscription.request, { id: 2, state: 'gone' });
+  await call('GET', '/api/account/subscription', undefined, other.token);
+  assert.equal(lic.state.requests.length, 1, 'a deleted request is not filed again');
+});
+
 test('licensor outage never locks anyone out', async (t) => {
   const { call, lic } = await setup(t);
   lic.state.down = true;

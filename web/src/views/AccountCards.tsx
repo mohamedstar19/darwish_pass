@@ -255,6 +255,12 @@ export function SubscriptionCard() {
             <span>{status}</span>
           </p>
         )}
+        {sub.state !== 'active' && sub.request?.state === 'pending' && (
+          <p className="muted">{t('subRequestPending', { id: sub.request.id })}</p>
+        )}
+        {sub.state !== 'active' && sub.request?.state === 'rejected' && (
+          <p className="muted">{t('subRequestRejected', { id: sub.request.id })}</p>
+        )}
         {sub.state !== 'active' && (
           <div className="inline-form">
             <Field
