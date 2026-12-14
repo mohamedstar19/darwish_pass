@@ -30,7 +30,7 @@ Features:
 - Protected entries: ask for the master password again before showing, copying, editing or sharing an entry. The extension asks too, the page's own fill list sends you to the popup, and Android autofill leaves these entries out.
 - Change reminders: every 30, 90, 180 or 365 days per entry, shown in the entry and in the security report.
 - Password history for every entry (last 15 passwords).
-- Import from Google Password Manager, Bitwarden, LastPass, Firefox or any CSV. Export to CSV or to an encrypted backup file.
+- Import from Google Password Manager, Bitwarden, LastPass, Firefox or any CSV. Routers and other devices (IP addresses, local names, makers' setup addresses such as tplinkwifi.net) go under Devices & routers; entries imported as website accounts before this get a one-tap move. Export to CSV or to an encrypted backup file.
 - WhatsApp sign-in alerts: with a confirmed WhatsApp number, every sign-in, master-password reset and master-password change sends a message to that number. It says which device it was (computer or phone, system, browser or app), when and from which IP and country, with a "not you?" link that signs that device out and makes remembered devices ask for the WhatsApp code again. The device is described only from known system and browser names, so nothing a client sends reaches the message as text. On by default, with a switch in Settings. Messages go through darwish-otp's `POST /v1/messages/send`, which must be allowed for the client in its dashboard; if it isn't, sign-in still works and no message is sent.
 - Auto-lock, clipboard auto-clear, trash with a 30-day restore, a list of signed-in devices that you can revoke one by one, and a recovery code.
 - Works offline from an encrypted local copy.

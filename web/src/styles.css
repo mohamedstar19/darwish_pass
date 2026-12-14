@@ -2151,3 +2151,40 @@ a {
   margin: 0;
   font-weight: 600;
 }
+
+/* ---------- routers imported as website accounts ---------- */
+.device-hint {
+  display: flex;
+  gap: 0.7rem;
+  margin: 0 0.75rem 0.6rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+  font-size: 0.9rem;
+}
+.device-hint-icon {
+  flex: none;
+  margin-block-start: 0.15rem;
+  color: var(--text-2);
+}
+.device-hint p {
+  margin: 0.3rem 0 0;
+}
+.device-hint-sample {
+  color: var(--text-2);
+  font-size: 0.82rem;
+  text-align: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.device-hint-error {
+  color: var(--danger, #b3261e);
+}
+.device-hint-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.6rem;
+}

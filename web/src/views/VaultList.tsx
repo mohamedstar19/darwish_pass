@@ -1,13 +1,15 @@
-import { useMemo } from 'react';
-import { Star } from 'lucide-react';
-import { useT } from '../i18n';
+import { useMemo, useState } from 'react';
+import { Router, Star } from 'lucide-react';
+import { useT, type TKey } from '../i18n';
 import { usePrefs } from '../state/prefs';
 import { useUi, type Filter } from '../state/ui';
-import { useVault } from '../state/vault';
-import { matchesSearch } from '../lib/vault-logic';
+import { AppError, moveToDevices, useVault } from '../state/vault';
+import { loginsThatAreDevices, matchesSearch } from '../lib/vault-logic';
 import type { VaultItem } from '../types';
-import { KeyTag } from '../components/ui';
+import { Button, KeyTag } from '../components/ui';
 import { TypeIcon, placeOf } from './itemMeta';
+
+const errKey = (e: unknown) => `err_${e instanceof AppError ? e.code : 'generic'}` as TKey;
 
 export function filterItems(items: VaultItem[], filter: Filter, query: string, lang: string): VaultItem[] {
   const list = items.filter((i) => {
@@ -29,6 +31,59 @@ export function filterItems(items: VaultItem[], filter: Filter, query: string, l
   );
 }
 
+/**
+ * Routers and other devices that came in as website logins (other managers have no device type).
+ * Shown on Website accounts and on Devices & routers, until moved or kept.
+ */
+function DeviceHint({ items }: { items: VaultItem[] }) {
+  const t = useT();
+  const toast = useUi((s) => s.toast);
+  const keep = usePrefs((p) => p.keepAsLogins);
+  const setPrefs = usePrefs((p) => p.set);
+  const [done, setDone] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  const found = useMemo(() => loginsThatAreDevices(items).filter((i) => !keep.includes(i.id)), [items, keep]);
+  if (!found.length) return null;
+  const n = found.length;
+  async function move() {
+    setDone(0);
+    setError('');
+    try {
+      const count = await moveToDevices(found.map((i) => i.id), setDone);
+      toast(t('devHintMoved', { n: count }));
+    } catch (e) {
+      setError(t(errKey(e)));
+    } finally {
+      setDone(null);
+    }
+  }
+  return (
+    <div className="device-hint" role="status">
+      <Router size={18} aria-hidden className="device-hint-icon" />
+      <div>
+        <strong>{t('devHintTitle')}</strong>
+        <p>{t('devHintBody', { n })}</p>
+        <p className="device-hint-sample" dir="auto">
+          {found
+            .slice(0, 3)
+            .map((i) => i.data.title)
+            .join(', ')}
+          {n > 3 ? ' …' : ''}
+        </p>
+        {error && <p className="device-hint-error">{error}</p>}
+        <div className="device-hint-actions">
+          <Button tone="primary" busy={done !== null} onClick={move}>
+            {done !== null ? t('devHintMoving', { done, total: n }) : t('devHintMove', { n })}
+          </Button>
+          <Button disabled={done !== null} onClick={() => setPrefs({ keepAsLogins: [...keep, ...found.map((i) => i.id)] })}>
+            {t('devHintKeep')}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function VaultList() {
   const t = useT();
   const lang = usePrefs((p) => p.lang);
@@ -47,9 +102,13 @@ export function VaultList() {
     return m;
   }, [items]);
 
+  const hint = filter.kind === 'type' && (filter.type === 'device' || filter.type === 'login') && !query.trim() ? <DeviceHint items={items} /> : null;
+
   if (!list.length) {
     const live = items.filter((i) => !i.data.trashedAt).length;
     return (
+      <>
+      {hint}
       <div className="empty">
         {query ? (
           <p>{t('emptySearch', { q: query })}</p>
@@ -64,10 +123,13 @@ export function VaultList() {
           <p>{t('emptyList')}</p>
         )}
       </div>
+      </>
     );
   }
 
   return (
+    <>
+    {hint}
     <ul className="item-list" role="listbox" aria-label={t('vault')}>
       {list.map((i) => {
         const d = i.data;
@@ -107,5 +169,6 @@ export function VaultList() {
         );
       })}
     </ul>
+    </>
   );
 }

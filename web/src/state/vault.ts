@@ -19,7 +19,7 @@ import {
 } from '../crypto/vault-crypto';
 import { idb } from '../lib/idb';
 import { uuid } from '../lib/encoding';
-import { withPasswordHistory } from '../lib/vault-logic';
+import { asDevice, withPasswordHistory } from '../lib/vault-logic';
 import type { ImportCandidate } from '../lib/csv';
 import type {
   FolderData,
@@ -527,6 +527,18 @@ export async function rememberGenerated(entry: GeneratedEntry) {
 
 export async function clearGenerated() {
   await saveSettings({ ...get().settings.data, generatorHistory: [] });
+}
+
+/** Turn website logins with a device address into devices (see loginsThatAreDevices). */
+export async function moveToDevices(ids: string[], onProgress: (done: number) => void): Promise<number> {
+  let done = 0;
+  for (const id of ids) {
+    const item = get().items.find((i) => i.id === id);
+    if (!item || item.data.type !== 'login') continue;
+    await saveItem(id, asDevice(item.data), { touch: false });
+    onProgress(++done);
+  }
+  return done;
 }
 
 export async function importItems(candidates: ImportCandidate[], onProgress: (done: number) => void): Promise<number> {

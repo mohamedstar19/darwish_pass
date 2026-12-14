@@ -1,5 +1,5 @@
 import type { ItemData, VaultItem } from '../types';
-import { isPrivateHost, parseUrl, placeKey } from './url';
+import { deviceAddress, isPrivateHost, parseUrl, placeKey } from './url';
 import { estimateStrength } from './strength';
 
 /** The places (host[:port] or wi-fi SSID) an item's credentials belong to. */
@@ -194,4 +194,25 @@ export function matchesSearch(d: ItemData, q: string): boolean {
     .split(/\s+/)
     .filter(Boolean)
     .every((term) => hay.includes(term));
+}
+
+/**
+ * Website logins whose one address is a device's (an IP, a local name, a router's setup address).
+ * Imports from other managers made these before devices were recognized.
+ */
+export function loginsThatAreDevices(items: VaultItem[]): VaultItem[] {
+  return items.filter((i) => {
+    const d = i.data;
+    if (d.trashedAt || d.type !== 'login') return false;
+    const urls = (d.urls ?? []).filter((u) => u.trim());
+    return urls.length === 1 && deviceAddress(urls[0]) !== null;
+  });
+}
+
+/** The same entry as a device: its address becomes host, port and protocol. Nothing else changes. */
+export function asDevice(d: ItemData): ItemData {
+  const a = deviceAddress((d.urls ?? []).find((u) => u.trim()));
+  if (d.type !== 'login' || !a) return d;
+  const { urls: _urls, ...rest } = d;
+  return { ...rest, type: 'device', ...a };
 }

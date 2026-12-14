@@ -47,6 +47,44 @@ export function parseUrl(raw: string | undefined): ParsedUrl | null {
   }
 }
 
+/** Setup addresses that router and extender makers print on the box. */
+const ROUTER_HOSTS = new Set([
+  'routerlogin.net', 'routerlogin.com', 'orbilogin.com', 'orbilogin.net', 'mywifiext.net', 'mywifiext.com',
+  'tplinkwifi.net', 'tplinklogin.net', 'tplinkmodem.net', 'tplinkrepeater.net', 'tplinkap.net', 'tplinkeap.net',
+  'router.asus.com', 'repeater.asus.com', 'fritz.box', 'speedport.ip', 'miwifi.com', 'router.miwifi.com',
+  'tendawifi.com', 'huaweimobilewifi.com', 'linksyssmartwifi.com',
+]);
+
+export interface DeviceAddress {
+  host: string;
+  port?: string;
+  protocol: string;
+}
+
+/** The host as a device entry stores it: IPv6 in brackets, so it parses back as an address. */
+function deviceHost(host: string): string {
+  return host.includes(':') ? `[${host}]` : host;
+}
+
+/**
+ * Where a router, NAS, camera or other device is managed: an IP address, a name on the local
+ * network (router, nas.local…) or a maker's setup address (tplinkwifi.net…). Null for websites.
+ */
+export function deviceAddress(raw: string | undefined): DeviceAddress | null {
+  const p = parseUrl(raw);
+  if (!p || (p.scheme !== 'http' && p.scheme !== 'https')) return null;
+  const h = p.host.replace(/^www\./, '');
+  const ip = IPV4.test(h) || h.includes(':');
+  if (!ip && !isPrivateHost(h) && !ROUTER_HOSTS.has(h)) return null;
+  return { host: deviceHost(h), port: p.port || undefined, protocol: p.scheme };
+}
+
+/** Any address as device fields (keeps ssh, telnet…), for entries that are already devices. */
+export function deviceFields(raw: string | undefined): DeviceAddress | null {
+  const p = parseUrl(raw);
+  return p ? { host: deviceHost(p.host), port: p.port || undefined, protocol: p.scheme } : null;
+}
+
 /** "host" or "host:port" — the place a credential belongs to (scheme ignored on purpose). */
 export function placeKey(raw: string | undefined): string | null {
   const p = parseUrl(raw);

@@ -1,5 +1,5 @@
 import type { ItemData, VaultFolder, VaultItem } from '../types';
-import { placeKey, displayHost } from './url';
+import { deviceAddress, deviceFields, displayHost, placeKey } from './url';
 import { itemPlaces, normUser } from './vault-logic';
 
 /** RFC 4180 CSV parser (quotes, escaped quotes, newlines inside quotes, BOM). */
@@ -59,6 +59,8 @@ export interface ImportPreview {
   skippedExact: number;
   /** Same place + username but a different password: kept as SEPARATE entries. */
   sameUserDifferentPassword: number;
+  /** Rows with a device address (192.168.1.1, router.local…): saved under Devices & routers. */
+  devices: number;
   folders: string[];
 }
 
@@ -116,6 +118,7 @@ export function buildImport(text: string, existing: VaultItem[], now = Date.now(
   const folders = new Set<string>();
   let skippedExact = 0;
   let sameUserDifferentPassword = 0;
+  let devices = 0;
 
   for (const r of rows.slice(1)) {
     const get = (i: number) => (i >= 0 ? (r[i] ?? '').trim() : '');
@@ -142,7 +145,10 @@ export function buildImport(text: string, existing: VaultItem[], now = Date.now(
     const t = get(idx.type) as ItemData['type'];
     const isNote = (idx.bwType >= 0 && get(idx.bwType) === 'note') || (!url && !username && !password && !!notes);
     const host = displayHost(url);
-    const type: ItemData['type'] = ['login', 'device', 'wifi', 'note', 'card'].includes(t) ? t : isNote ? 'note' : 'login';
+    const explicit = ['login', 'device', 'wifi', 'note', 'card'].includes(t);
+    // Other managers keep routers as website logins; an IP or local address means a device.
+    const device = !explicit && !isNote ? deviceAddress(url) : null;
+    const type: ItemData['type'] = explicit ? t : isNote ? 'note' : device ? 'device' : 'login';
     const data: ItemData = {
       type,
       title: get(idx.title) || host || username || 'Imported',
@@ -157,9 +163,9 @@ export function buildImport(text: string, existing: VaultItem[], now = Date.now(
       passwordChangedAt: password ? now : undefined,
     };
     if (type === 'device') {
-      const [h, p] = host.split(':');
-      data.host = h;
-      data.port = p;
+      const a = device ?? deviceFields(url);
+      if (a) Object.assign(data, a);
+      if (!explicit) devices++;
     } else if (url) {
       data.urls = [url];
     }
@@ -168,7 +174,7 @@ export function buildImport(text: string, existing: VaultItem[], now = Date.now(
     candidates.push({ data, folder: folder || undefined });
   }
 
-  return { format, candidates, skippedExact, sameUserDifferentPassword, folders: [...folders] };
+  return { format, candidates, skippedExact, sameUserDifferentPassword, devices, folders: [...folders] };
 }
 
 export function exportCsv(items: VaultItem[], folders: VaultFolder[]): string {

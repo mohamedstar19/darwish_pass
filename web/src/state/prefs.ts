@@ -8,6 +8,8 @@ export interface Prefs {
   theme: Theme;
   lockMinutes: number;
   clipboardSeconds: number; // 0 = never
+  /** Website logins with a device address that the user chose to keep as they are. */
+  keepAsLogins: string[];
   set: (patch: Partial<Omit<Prefs, 'set'>>) => void;
 }
 
@@ -18,6 +20,7 @@ export const usePrefs = create<Prefs>()(
       theme: 'system',
       lockMinutes: 15,
       clipboardSeconds: 30,
+      keepAsLogins: [],
       set: (patch) => set(patch),
     }),
     { name: 'dpm.prefs' },

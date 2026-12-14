@@ -199,6 +199,7 @@ function ImportModal({ preview, onClose }: { preview: ImportPreview; onClose: ()
       <p>
         <strong>{t('importReady', { n })}</strong>
       </p>
+      {preview.devices > 0 && <p>{t('importDevices', { n: preview.devices })}</p>}
       {preview.skippedExact > 0 && <p className="muted">{t('importSkipped', { n: preview.skippedExact })}</p>}
       {preview.sameUserDifferentPassword > 0 && <Banner tone="info">{t('importSameUser', { n: preview.sameUserDifferentPassword })}</Banner>}
       {error && <Banner tone="danger">{t(error)}</Banner>}
