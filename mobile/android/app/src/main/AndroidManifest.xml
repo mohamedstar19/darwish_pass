@@ -71,6 +71,8 @@
          Android hides other apps' names unless the manifest says which apps it looks at:
          here, apps that have a launcher icon. -->
     <queries>
+        <!-- Chrome's "Autofill using another service" switch is read from Chrome. -->
+        <package android:name="com.android.chrome" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

@@ -37,6 +37,8 @@ export interface AutofillStatus {
   ready: boolean;
   /** The phone has a screen lock (needed to protect the copy). */
   secure: boolean;
+  /** Chrome's "Autofill using another service" switch; "none" when Chrome isn't installed. */
+  chrome?: 'on' | 'off' | 'unknown' | 'none';
 }
 
 /** A password typed into another app or a browser, which Android asked us to save. */
@@ -53,6 +55,8 @@ export interface SaveRequest {
 interface AutofillPlugin {
   status(): Promise<AutofillStatus>;
   openSettings(): Promise<void>;
+  /** Chrome's autofill settings page (rejects when Chrome can't open it). */
+  openChromeSettings(): Promise<void>;
   setIndex(o: { entries: AutofillEntry[] }): Promise<void>;
   clearIndex(): Promise<void>;
   /** Addresses the user linked to an entry while filling ("remember for this app"). */

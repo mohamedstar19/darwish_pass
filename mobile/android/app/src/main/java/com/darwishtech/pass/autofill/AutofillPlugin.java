@@ -1,7 +1,10 @@
 package com.darwishtech.pass.autofill;
 
 import android.content.ActivityNotFoundException;
+import android.content.ContentResolver;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -57,7 +60,52 @@ public class AutofillPlugin extends Plugin {
         r.put("enabled", am != null && am.hasEnabledAutofillServices());
         r.put("ready", AutofillIndex.exists(getContext()));
         r.put("secure", AutofillIndex.isDeviceSecure(getContext()));
+        r.put("chrome", chromeMode());
         call.resolve(r);
+    }
+
+    private static final String CHROME = "com.android.chrome";
+
+    /**
+     * Chrome's own switch, Settings → Autofill services → "Autofill using another service" (Chrome 135+).
+     * Off by default, and while it's off Chrome never asks Darwish Pass on websites.
+     * "on", "off", "unknown" (an older Chrome, or it didn't answer) or "none" (Chrome isn't installed).
+     */
+    private String chromeMode() {
+        try {
+            getContext().getPackageManager().getPackageInfo(CHROME, 0);
+        } catch (PackageManager.NameNotFoundException e) {
+            return "none";
+        }
+        Uri uri = new Uri.Builder()
+                .scheme(ContentResolver.SCHEME_CONTENT)
+                .authority(CHROME + ".AutofillThirdPartyModeContentProvider")
+                .path("autofill_third_party_mode")
+                .build();
+        try (Cursor c = getContext().getContentResolver().query(uri, new String[] {"autofill_third_party_state"}, null, null, null)) {
+            if (c == null || !c.moveToFirst()) return "unknown";
+            int col = c.getColumnIndex("autofill_third_party_state");
+            if (col < 0) return "unknown";
+            return c.getInt(col) == 0 ? "off" : "on";
+        } catch (Exception e) {
+            return "unknown";
+        }
+    }
+
+    /** Opens Chrome's autofill settings page, where "Autofill using another service" is. */
+    @PluginMethod
+    public void openChromeSettings(PluginCall call) {
+        Intent i = new Intent(Intent.ACTION_APPLICATION_PREFERENCES)
+                .addCategory(Intent.CATEGORY_DEFAULT)
+                .addCategory(Intent.CATEGORY_APP_BROWSER)
+                .addCategory(Intent.CATEGORY_PREFERENCE)
+                .setPackage(CHROME);
+        try {
+            getActivity().startActivity(i);
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("chrome_settings_unavailable");
+        }
     }
 
     @PluginMethod

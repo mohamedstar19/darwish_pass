@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { KeyRound, Smartphone } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { CircleAlert, CircleCheck, KeyRound, Smartphone } from 'lucide-react';
 import { useT, type TKey } from '../i18n';
 import { useUi } from '../state/ui';
 import { AppError, saveItem, useVault } from '../state/vault';
@@ -71,8 +71,18 @@ export function AutofillCard() {
     void refresh();
   }
 
+  async function openChrome() {
+    setError(null);
+    try {
+      await Autofill.openChromeSettings();
+    } catch {
+      setError('afChromeNoOpen');
+    }
+  }
+
   if (!st) return null;
   const on = wanted && st.ready;
+  const chrome = st.chrome ?? 'none';
 
   return (
     <section className="settings-section">
@@ -83,22 +93,40 @@ export function AutofillCard() {
         ) : (
           <>
             <p className="muted">{t('afBody')}</p>
-            {on && st.enabled && (
+            {on && (
+              <ul className="af-steps">
+                <AfStep done label={t('afStepCopy')} />
+                <AfStep done={st.enabled} label={st.enabled ? t('afStepService') : t('afNeedsService')}>
+                  {!st.enabled && (
+                    <Button tone="primary" onClick={() => void Autofill.openSettings()}>
+                      {t('afChoose')}
+                    </Button>
+                  )}
+                </AfStep>
+                {chrome !== 'none' && (
+                  <AfStep done={chrome === 'on'} label={chrome === 'on' ? t('afStepChrome') : chrome === 'off' ? t('afChromeOff') : t('afChromeCheck')}>
+                    {chrome !== 'on' && (
+                      <>
+                        <span className="muted">{t('afChromeHow')}</span>
+                        <Button tone={st.enabled ? 'primary' : undefined} onClick={() => void openChrome()}>
+                          {t('afChromeOpen')}
+                        </Button>
+                      </>
+                    )}
+                  </AfStep>
+                )}
+              </ul>
+            )}
+            {on && st.enabled && chrome === 'on' && (
               <p className="status-line">
                 <KeyRound size={18} aria-hidden />
                 <span>{t('afOn')}</span>
               </p>
             )}
-            {on && !st.enabled && <Banner tone="warn">{t('afNeedsService')}</Banner>}
             <div className="row-actions">
               {!on && (
                 <Button tone="primary" icon={<Smartphone size={16} />} busy={busy} onClick={turnOn}>
                   {t('afTurnOn')}
-                </Button>
-              )}
-              {on && !st.enabled && (
-                <Button tone="primary" onClick={() => void Autofill.openSettings()}>
-                  {t('afChoose')}
                 </Button>
               )}
               {on && <Button onClick={turnOff}>{t('afTurnOff')}</Button>}
@@ -108,6 +136,19 @@ export function AutofillCard() {
         )}
       </div>
     </section>
+  );
+}
+
+/** One step of turning autofill on: done, or what's still missing with the button that fixes it. */
+function AfStep({ done, label, children }: { done: boolean; label: string; children?: ReactNode }) {
+  return (
+    <li className={done ? 'af-step done' : 'af-step'}>
+      {done ? <CircleCheck size={18} aria-hidden /> : <CircleAlert size={18} aria-hidden />}
+      <div>
+        <span>{label}</span>
+        {children && <div className="af-step-fix">{children}</div>}
+      </div>
+    </li>
   );
 }
 
