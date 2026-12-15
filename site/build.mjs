@@ -1,6 +1,6 @@
 // Prepares the landing site: copies fonts and icons, and packs the browser extension as a zip.
 // Run after building the extension: node site/build.mjs
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,9 +103,17 @@ const apks = existsSync(apkDir)
       .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
   : [];
 if (apks.length) {
-  mkdirSync(path.join(site, 'downloads'), { recursive: true });
-  copyFileSync(apks[0], path.join(site, 'downloads', 'darwish-pass.apk'));
-  console.log(`android app: ${path.basename(apks[0])}`);
+  // Published as DarwishPass-<version>.apk, so the file on the phone says which version it is.
+  // The landing page shows the same number next to its download button (android.json, read by the server).
+  const version = /DarwishPass-(\d+\.\d+\.\d+)/.exec(path.basename(apks[0]))?.[1];
+  if (!version) throw new Error(`can't read a version from ${path.basename(apks[0])} (expected DarwishPass-<x.y.z>…apk)`);
+  const downloads = path.join(site, 'downloads');
+  mkdirSync(downloads, { recursive: true });
+  for (const f of readdirSync(downloads)) if (f.endsWith('.apk')) rmSync(path.join(downloads, f));
+  const file = `DarwishPass-${version}.apk`;
+  copyFileSync(apks[0], path.join(downloads, file));
+  writeFileSync(path.join(downloads, 'android.json'), JSON.stringify({ version, file }) + '\n');
+  console.log(`android app: ${path.basename(apks[0])} → downloads/${file}`);
 } else {
   console.log('android app: none built (mobile/out is empty), download link will 404');
 }

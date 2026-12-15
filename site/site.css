@@ -63,6 +63,7 @@ html[lang=ar] .en, html[lang=en] .ar { display: none !important; }
 .btn-brass { background: var(--brass); color: var(--on-brass); }
 .btn-brass:hover { background: #e4b557; }
 .btn-line { border-color: currentColor; }
+.btn .ver { font-weight: 500; opacity: 0.75; font-variant-numeric: tabular-nums; }
 .btn-line:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
 
 /* ---------- hero ---------- */

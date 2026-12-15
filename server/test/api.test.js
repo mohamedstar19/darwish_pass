@@ -190,6 +190,31 @@ test('the browser extension may call the API even when its site access is limite
   assert.equal(page.headers['access-control-allow-origin'], undefined, 'only the API');
 });
 
+test('the Android download carries its version: in the file name and next to the button', async (t) => {
+  const { mkdtempSync, writeFileSync, mkdirSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const path = await import('node:path');
+  const dir = mkdtempSync(path.join(tmpdir(), 'dp-site-'));
+  mkdirSync(path.join(dir, 'downloads'));
+  writeFileSync(path.join(dir, 'index.html'), '<a href="/downloads/darwish-pass.apk" download><span>Download for Android</span><!--android-version--></a>');
+  const app0 = makeApp({ siteDir: dir });
+  t.after(() => app0.close());
+  const before = await app0.inject({ method: 'GET', url: '/' });
+  assert.ok(!before.body.includes('class="ver"'), 'no release published: no version shown');
+
+  writeFileSync(path.join(dir, 'downloads', 'DarwishPass-0.2.7.apk'), 'apk');
+  writeFileSync(path.join(dir, 'downloads', 'android.json'), JSON.stringify({ version: '0.2.7', file: 'DarwishPass-0.2.7.apk' }));
+  const app = makeApp({ siteDir: dir });
+  t.after(() => app.close());
+  const page = await app.inject({ method: 'GET', url: '/' });
+  assert.match(page.body, /href="\/downloads\/DarwishPass-0\.2\.7\.apk\?v=[0-9a-f]{10}"/);
+  assert.match(page.body, /<span class="ver" dir="ltr">v0\.2\.7<\/span><\/a>/);
+  const old = await app.inject({ method: 'GET', url: '/downloads/darwish-pass.apk' });
+  assert.equal(old.statusCode, 302);
+  assert.equal(old.headers.location, '/downloads/DarwishPass-0.2.7.apk');
+  assert.equal((await app.inject({ method: 'GET', url: '/downloads/DarwishPass-0.2.7.apk' })).body, 'apk');
+});
+
 test('the landing page links its stylesheet with a fingerprint, so caches never mix old CSS with a new page', async (t) => {
   const { mkdtempSync, writeFileSync, mkdirSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');

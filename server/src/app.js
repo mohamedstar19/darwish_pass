@@ -850,6 +850,9 @@ export function buildApp(config) {
     app.get('/r/', (req, reply) => appIndex(reply));
   }
   const siteHtml = hasSite ? versionedPage(config.siteDir) : null;
+  // The Android app used to download as darwish-pass.apk; old links get the current versioned file.
+  const android = hasSite ? androidRelease(config.siteDir) : null;
+  if (android) app.get('/downloads/darwish-pass.apk', (req, reply) => reply.redirect(`/downloads/${android.file}`));
   app.get('/', (req, reply) => {
     if (siteHtml) return reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(siteHtml);
     if (hasWeb) return reply.redirect('/app/');
@@ -870,6 +873,17 @@ export function buildApp(config) {
   return app;
 }
 
+/** The published Android app ({ version, file }) from site/downloads/android.json, or null. */
+export function androidRelease(siteDir) {
+  try {
+    const a = JSON.parse(readFileSync(path.join(siteDir, 'downloads', 'android.json'), 'utf8'));
+    const ok = /^\d+\.\d+\.\d+$/.test(a.version) && /^DarwishPass-[\d.]+\.apk$/.test(a.file);
+    return ok && existsSync(path.join(siteDir, 'downloads', a.file)) ? { version: a.version, file: a.file } : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The landing page with a fingerprint on each file it links to (site.css?v=…). Cloudflare tells
  * browsers to keep CSS, JS and downloads for hours whatever the server says, so a page update
@@ -877,7 +891,14 @@ export function buildApp(config) {
  * Fonts are left alone: the preload link must match the stylesheet's own font address.
  */
 export function versionedPage(siteDir) {
-  const html = readFileSync(path.join(siteDir, 'index.html'), 'utf8');
+  let html = readFileSync(path.join(siteDir, 'index.html'), 'utf8');
+  // The Android app's download: its versioned file, with the version next to the button.
+  const android = androidRelease(siteDir);
+  if (android) {
+    html = html
+      .replaceAll('href="/downloads/darwish-pass.apk"', `href="/downloads/${android.file}"`)
+      .replaceAll('<!--android-version-->', `<span class="ver" dir="ltr">v${android.version}</span>`);
+  }
   return html.replace(/(href|src)="(\/[\w./-]+\.(?:css|js|zip|apk|png|svg|ico))"/g, (whole, attr, file) => {
     const full = path.join(siteDir, ...file.split('/').filter(Boolean));
     if (!existsSync(full)) return whole;
