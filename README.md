@@ -72,7 +72,7 @@ npm test
 npm run build
 ```
 
-`npm run build` writes `web/dist` (the vault, served at `/app/`), `extension/dist`, and the generated files in `site/` (fonts, icons, `downloads/darwish-pass-extension.zip`). `node site/build.mjs` also publishes the newest `mobile/out/DarwishPass-<version>-…apk` as `downloads/DarwishPass-<version>.apk`, so the file on the phone carries its version, and the landing page shows that version next to its download button (`/downloads/darwish-pass.apk` redirects to it).
+`npm run build` writes `web/dist` (the vault, served at `/app/`), `extension/dist`, and the generated files in `site/` (fonts, icons, the extension zip). Downloads carry their version: `node site/build.mjs` packs the extension as `downloads/darwish-pass-extension-<version>.zip` (the folder inside keeps one name, so Chrome keeps the same extension) and publishes the newest `mobile/out/DarwishPass-<version>-…apk` as `downloads/DarwishPass-<version>.apk`. The landing page shows each version next to its download button, and the old fixed addresses (`darwish-pass.apk`, `darwish-pass-extension.zip`) redirect to the current files.
 
 `extension/test/browser-check.mjs` loads the built extension into a real Chromium or Edge and signs in from its popup against a server with a made-up account (the comment at its top says how to run it). Run it after changing the manifest or the crypto: browser rules such as the extension's Content Security Policy only show up there.
 

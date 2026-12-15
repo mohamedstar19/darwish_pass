@@ -190,13 +190,17 @@ test('the browser extension may call the API even when its site access is limite
   assert.equal(page.headers['access-control-allow-origin'], undefined, 'only the API');
 });
 
-test('the Android download carries its version: in the file name and next to the button', async (t) => {
+test('the Android and extension downloads carry their version: in the file name and next to the button', async (t) => {
   const { mkdtempSync, writeFileSync, mkdirSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const path = await import('node:path');
   const dir = mkdtempSync(path.join(tmpdir(), 'dp-site-'));
   mkdirSync(path.join(dir, 'downloads'));
-  writeFileSync(path.join(dir, 'index.html'), '<a href="/downloads/darwish-pass.apk" download><span>Download for Android</span><!--android-version--></a>');
+  writeFileSync(
+    path.join(dir, 'index.html'),
+    '<a href="/downloads/darwish-pass.apk" download><span>Download for Android</span><!--android-version--></a>' +
+      '<a href="/downloads/darwish-pass-extension.zip" download><span>Download the extension</span><!--extension-version--></a>',
+  );
   const app0 = makeApp({ siteDir: dir });
   t.after(() => app0.close());
   const before = await app0.inject({ method: 'GET', url: '/' });
@@ -213,6 +217,19 @@ test('the Android download carries its version: in the file name and next to the
   assert.equal(old.statusCode, 302);
   assert.equal(old.headers.location, '/downloads/DarwishPass-0.2.7.apk');
   assert.equal((await app.inject({ method: 'GET', url: '/downloads/DarwishPass-0.2.7.apk' })).body, 'apk');
+  assert.ok(page.body.includes('href="/downloads/darwish-pass-extension.zip"'), 'extension not published yet: link left as it is');
+
+  writeFileSync(path.join(dir, 'downloads', 'darwish-pass-extension-0.1.6.zip'), 'zip');
+  writeFileSync(path.join(dir, 'downloads', 'extension.json'), JSON.stringify({ version: '0.1.6', file: 'darwish-pass-extension-0.1.6.zip' }));
+  const app2 = makeApp({ siteDir: dir });
+  t.after(() => app2.close());
+  const page2 = await app2.inject({ method: 'GET', url: '/' });
+  assert.match(page2.body, /href="\/downloads\/darwish-pass-extension-0\.1\.6\.zip\?v=[0-9a-f]{10}"/);
+  assert.match(page2.body, /extension<\/span><span class="ver" dir="ltr">v0\.1\.6<\/span><\/a>/);
+  assert.match(page2.body, /Android<\/span><span class="ver" dir="ltr">v0\.2\.7<\/span><\/a>/);
+  const oldZip = await app2.inject({ method: 'GET', url: '/downloads/darwish-pass-extension.zip' });
+  assert.equal(oldZip.statusCode, 302);
+  assert.equal(oldZip.headers.location, '/downloads/darwish-pass-extension-0.1.6.zip');
 });
 
 test('the landing page links its stylesheet with a fingerprint, so caches never mix old CSS with a new page', async (t) => {

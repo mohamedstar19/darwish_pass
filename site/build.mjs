@@ -87,9 +87,18 @@ if (existsSync(path.join(extDist, 'manifest.json'))) {
     }
   };
   walk(extDist);
-  mkdirSync(path.join(site, 'downloads'), { recursive: true });
-  writeFileSync(path.join(site, 'downloads', 'darwish-pass-extension.zip'), zip(files));
-  console.log(`site ready (extension zip: ${files.length} files)`);
+  // Published as darwish-pass-extension-<version>.zip, with its version next to the download button
+  // (extension.json, read by the server). The folder inside keeps one name: Chrome ties an unpacked
+  // extension to its folder, so a new folder name would sign people out and lose its settings.
+  const { version } = JSON.parse(readFileSync(path.join(extDist, 'manifest.json'), 'utf8'));
+  if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error(`extension manifest has no x.y.z version: ${version}`);
+  const downloads = path.join(site, 'downloads');
+  mkdirSync(downloads, { recursive: true });
+  for (const f of readdirSync(downloads)) if (f.endsWith('.zip')) rmSync(path.join(downloads, f));
+  const file = `darwish-pass-extension-${version}.zip`;
+  writeFileSync(path.join(downloads, file), zip(files));
+  writeFileSync(path.join(downloads, 'extension.json'), JSON.stringify({ version, file }) + '\n');
+  console.log(`site ready (extension ${version}: downloads/${file}, ${files.length} files)`);
 } else {
   console.log('site ready (no extension build found, zip skipped)');
 }

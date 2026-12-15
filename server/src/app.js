@@ -850,9 +850,10 @@ export function buildApp(config) {
     app.get('/r/', (req, reply) => appIndex(reply));
   }
   const siteHtml = hasSite ? versionedPage(config.siteDir) : null;
-  // The Android app used to download as darwish-pass.apk; old links get the current versioned file.
-  const android = hasSite ? androidRelease(config.siteDir) : null;
-  if (android) app.get('/downloads/darwish-pass.apk', (req, reply) => reply.redirect(`/downloads/${android.file}`));
+  // The downloads used to have fixed names; old links get the current versioned file.
+  for (const d of hasSite ? publishedDownloads(config.siteDir) : []) {
+    app.get(`/downloads/${d.legacy}`, (req, reply) => reply.redirect(`/downloads/${d.file}`));
+  }
   app.get('/', (req, reply) => {
     if (siteHtml) return reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(siteHtml);
     if (hasWeb) return reply.redirect('/app/');
@@ -873,15 +874,25 @@ export function buildApp(config) {
   return app;
 }
 
-/** The published Android app ({ version, file }) from site/downloads/android.json, or null. */
-export function androidRelease(siteDir) {
-  try {
-    const a = JSON.parse(readFileSync(path.join(siteDir, 'downloads', 'android.json'), 'utf8'));
-    const ok = /^\d+\.\d+\.\d+$/.test(a.version) && /^DarwishPass-[\d.]+\.apk$/.test(a.file);
-    return ok && existsSync(path.join(siteDir, 'downloads', a.file)) ? { version: a.version, file: a.file } : null;
-  } catch {
-    return null;
+/** What site/build.mjs publishes, each with its old fixed name and the marker for its version. */
+const DOWNLOADS = [
+  { name: 'android', legacy: 'darwish-pass.apk', file: /^DarwishPass-\d+\.\d+\.\d+\.apk$/ },
+  { name: 'extension', legacy: 'darwish-pass-extension.zip', file: /^darwish-pass-extension-\d+\.\d+\.\d+\.zip$/ },
+];
+
+/** The published downloads ({ name, legacy, version, file }) from site/downloads/<name>.json. */
+export function publishedDownloads(siteDir) {
+  const found = [];
+  for (const d of DOWNLOADS) {
+    try {
+      const a = JSON.parse(readFileSync(path.join(siteDir, 'downloads', `${d.name}.json`), 'utf8'));
+      const ok = /^\d+\.\d+\.\d+$/.test(a.version) && d.file.test(a.file) && a.file.includes(a.version);
+      if (ok && existsSync(path.join(siteDir, 'downloads', a.file))) found.push({ name: d.name, legacy: d.legacy, version: a.version, file: a.file });
+    } catch {
+      /* not published */
+    }
   }
+  return found;
 }
 
 /**
@@ -892,12 +903,11 @@ export function androidRelease(siteDir) {
  */
 export function versionedPage(siteDir) {
   let html = readFileSync(path.join(siteDir, 'index.html'), 'utf8');
-  // The Android app's download: its versioned file, with the version next to the button.
-  const android = androidRelease(siteDir);
-  if (android) {
+  // Each download: its versioned file, with the version next to its button.
+  for (const d of publishedDownloads(siteDir)) {
     html = html
-      .replaceAll('href="/downloads/darwish-pass.apk"', `href="/downloads/${android.file}"`)
-      .replaceAll('<!--android-version-->', `<span class="ver" dir="ltr">v${android.version}</span>`);
+      .replaceAll(`href="/downloads/${d.legacy}"`, `href="/downloads/${d.file}"`)
+      .replaceAll(`<!--${d.name}-version-->`, `<span class="ver" dir="ltr">v${d.version}</span>`);
   }
   return html.replace(/(href|src)="(\/[\w./-]+\.(?:css|js|zip|apk|png|svg|ico))"/g, (whole, attr, file) => {
     const full = path.join(siteDir, ...file.split('/').filter(Boolean));
