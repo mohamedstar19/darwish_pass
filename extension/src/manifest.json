@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Darwish Pass",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "Fill and save passwords from your self-hosted Darwish Pass vault. Same-username entries stay separate.",
   "minimum_chrome_version": "116",
   "action": {
@@ -12,7 +12,7 @@
   "icons": { "16": "icon-48.png", "48": "icon-48.png", "128": "icon-128.png" },
   "background": { "service_worker": "background.js", "type": "module" },
   "content_security_policy": { "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';" },
-  "permissions": ["storage", "alarms", "clipboardWrite"],
+  "permissions": ["storage", "alarms", "clipboardWrite", "webRequest"],
   "host_permissions": ["<all_urls>"],
   "content_scripts": [
     {

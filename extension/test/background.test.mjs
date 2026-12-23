@@ -132,6 +132,15 @@ async function flakyFront(fault) {
 const signInAt = (serverUrl) => call({ type: 'login', serverUrl, email: 'nobody@example.test', password: 'Not-a-real-password-1' }, popup);
 const page502 = (res, status) => (res.writeHead(status, { 'content-type': 'text/html' }).end('<h1>Cloudflare</h1>'), true);
 
+test('the popup has a message, in both languages, for every reason Chrome can give', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = (f) => readFileSync(path.join(here, '../src', f), 'utf8');
+  const used = [...new Set([...src('popup.ts').matchAll(/t\('(err\w+)'/g)].map((m) => m[1]))];
+  assert.ok(used.includes('errCert') && used.includes('errDns'));
+  for (const key of used) assert.equal(src('shared.ts').split(`  ${key}: '`).length, 3, `${key} in English and Arabic`);
+  assert.ok(JSON.parse(src('manifest.json')).permissions.includes('webRequest'), 'needed to learn the reason');
+});
+
 test('one dropped connection does not stop a sign-in', async () => {
   const front = await flakyFront((req, res, n) => n === 1 && (req.socket.destroy(), true));
   await assert.rejects(signInAt(front.url), /^Error: invalid_credentials$/, 'the server was reached');

@@ -26,11 +26,24 @@ const serverUrl = () => status?.serverUrl || SERVER_URL;
 const serverName = () => ({ server: '\u2066' + new URL(serverUrl()).host + '\u2069' });
 
 /** The tab shows what an extension can't see: a wrong clock, blocked address, network sign-in page… */
-const opensServer = (code: string) => code === 'offline' || code === 'server_down' || code.startsWith('http_');
+const opensServer = (code: string) => code.startsWith('offline|') || code === 'offline' || code === 'server_down' || code.startsWith('http_');
+
+/** What to do about the reason Chrome gave for stopping the request ("offline|ERR_…|/api/…"). */
+function offlineText(reason: string): string {
+  if (reason === 'ERR_INTERNET_DISCONNECTED') return t('errOfflineDevice');
+  if (reason === 'HTTP_499') return t('errBlocked', serverName());
+  if (/^HTTP_5/.test(reason)) return t('errServerDown', serverName());
+  if (/CERT|SSL/.test(reason)) return t('errCert', serverName());
+  if (/PROXY|TUNNEL|SOCKS/.test(reason)) return t('errProxy', serverName());
+  if (/NAME_|DNS/.test(reason)) return t('errDns', serverName());
+  if (/BLOCKED|DENIED|^HTTP_4/.test(reason)) return t('errRefused', serverName());
+  if (/TIMED_OUT|RESET|CLOSED|REFUSED|UNREACHABLE|NETWORK_CHANGED|QUIC|HTTP2|EMPTY/.test(reason)) return t('errCut', serverName());
+  return t('errOffline', serverName());
+}
 
 function errorText(code: string): string {
   if (code === 'invalid_credentials' || code === 'decrypt-failed' || code === 'bad-envelope') return t('errWrong');
-  if (code === 'offline') return t('errOffline', serverName());
+  if (code.startsWith('offline|') || code === 'offline') return offlineText(code.split('|')[1] ?? '');
   if (code === 'offline_device') return t('errOfflineDevice');
   // Kaspersky answers 499 itself when it blocks an address or doesn't trust the certificate it sees.
   if (code === 'http_499') return t('errBlocked', serverName());
@@ -87,6 +100,9 @@ function form(fields: HTMLInputElement[], submitText: string, onSubmit: (vals: s
     } catch (ex) {
       const code = ex instanceof Error ? ex.message : 'error';
       err.textContent = errorText(code);
+      // The exact reason, so a screenshot is enough to find the cause.
+      const [, reason, path] = code.split('|');
+      if (reason) err.append(h('small', { class: 'err-code', dir: 'ltr' }, `${reason} (${path})`));
       if (opensServer(code)) err.append(h('a', { href: serverUrl(), target: '_blank', rel: 'noopener' }, t('openServer', serverName())));
       btn.disabled = false;
       btn.textContent = submitText;

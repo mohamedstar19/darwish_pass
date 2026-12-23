@@ -194,13 +194,43 @@ async function withRetry<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * Why Chrome stopped our last request. fetch() only ever says "Failed to fetch"; webRequest has the
+ * real name (ERR_NAME_NOT_RESOLVED…), or the status of an answer the browser kept from us. It looks
+ * only at this extension's own calls to the Darwish Pass server, and nothing is stored or sent.
+ */
+let stopped = { reason: '', path: '', at: 0 };
+let answer = 0; // status of the last answer from the server's address
+if (BUILT_FOR && chrome.webRequest) {
+  const filter = { urls: [`${BUILT_FOR}/*`] };
+  const own = (d: { initiator?: string; tabId: number }) => d.tabId === -1 && d.initiator === location.origin;
+  chrome.webRequest.onHeadersReceived.addListener((d) => {
+    if (own(d)) answer = d.statusCode;
+    return undefined;
+  }, filter);
+  chrome.webRequest.onErrorOccurred.addListener((d) => {
+    if (!own(d)) return;
+    stopped = { reason: d.error.replace(/^net::/, ''), path: new URL(d.url).pathname, at: Date.now() };
+  }, filter);
+}
+
 /** The code the popup turns into a message. */
-function errorCode(err: unknown): string {
+async function errorCode(err: unknown): Promise<string> {
   if (!(err instanceof ApiError)) return err instanceof Error ? err.message : 'error';
   if (err.status >= 500 && err.code === 'error') return 'server_down';
   if (err.status > 0) return err.code === 'error' ? `http_${err.status}` : err.code;
-  // The browser doesn't tell an extension why a request failed; the popup links to a tab that shows it.
-  return navigator.onLine === false ? 'offline_device' : 'offline';
+  if (navigator.onLine === false) return 'offline_device';
+  await new Promise((r) => setTimeout(r, 100)); // Chrome reports the reason just after fetch gives up
+  if (Date.now() - stopped.at > 2000) return 'offline';
+  let { reason } = stopped;
+  if (reason === 'ERR_FAILED') {
+    // An answer came, but not one from our server that we may read: an antivirus or a firewall
+    // replying in its place. A no-cors request can't read it either, but its status is visible.
+    answer = 0;
+    await fetch(`${BUILT_FOR}/api/health`, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(5000) }).catch(() => {});
+    if (answer) reason = `HTTP_${answer}`;
+  }
+  return `offline|${reason}|${stopped.path}`;
 }
 
 async function deriveForLogin(serverUrl: string, email: string, password: string) {
@@ -591,7 +621,7 @@ async function handle(msg: Msg, sender: chrome.runtime.MessageSender): Promise<u
 chrome.runtime.onMessage.addListener((msg: Msg, sender, sendResponse) => {
   handle(msg, sender).then(
     (result) => sendResponse({ ok: true, result }),
-    (err: unknown) => sendResponse({ ok: false, error: errorCode(err) }),
+    async (err: unknown) => sendResponse({ ok: false, error: await errorCode(err) }),
   );
   return true;
 });
