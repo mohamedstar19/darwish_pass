@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Words the site already uses as addresses. */
-const TAKEN = new Set(['api', 'join', 's', 'r', 'get', 'downloads', 'fonts', 'privacy']);
+const TAKEN = new Set(['api', 'join', 's', 'r', 'get', 'downloads', 'fonts', 'privacy', 'family']);
 
 function vaultAddress(word) {
   const w = word.trim().replace(/^\/+|\/+$/g, '');

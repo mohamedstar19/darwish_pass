@@ -22,7 +22,9 @@ A self-hosted password manager: a web app that installs as a phone app (PWA), pl
 
 Features:
 
-- Entry types: website login, device/router (host, port, model, MAC), Wi-Fi, secure note, card. Every type has a location/client tag, custom fields and a 2FA (TOTP) code.
+- Entry types: website login, device/router (host, port, model, MAC), Wi-Fi, phone lock, secure note, card. Every type has a location/client tag, custom fields and a 2FA (TOTP) code.
+- Phone locks: a phone's PIN or password and its unlock pattern, drawn on a 3×3 pad that follows Android's own rules and played back dot by dot. For the day somebody forgets the lock: they open the vault on any other phone or computer. The WhatsApp code would arrive on the locked phone, so after the master password the recovery code can take its place (this counts as one sign-in, never makes the device trusted, and sends its own alert). Someone who doesn't have the vault's link gets it at `/join/#find` with their e-mail and recovery code. These entries are protected from the start, and stored as notes with `lock: 'phone'`, because apps released before them go blank on an entry type they don't know.
+- Trusted family: a card (link, QR code and a 160-bit code) for somebody who may open the vault if its owner dies. It opens nothing by itself. Whoever holds it asks at `/family/`, the owner gets a WhatsApp message at once and every day, with a link that refuses, and a bar in the vault. Only when nobody refuses for the time the owner chose (1, 3, 7, 14 or 30 days) does it open, to read and save a copy, never to change. A refused request can be repeated after a day. The owner can close an opened vault again and remove a card at any time.
 - Password generator: presets for websites, routers (starts with a letter, no confusable characters), Wi-Fi and maximum strength. Also passphrases and PINs. It keeps a history of generated passwords.
 - Security report: weak, reused and old passwords, look-alike entries that need a tag, devices still on factory passwords (admin/admin, the username as password…), sign-in pages without HTTPS, passwords past their change reminder, and cards that end soon. A breach check runs through Have I Been Pwned using k-anonymity, so only 5 characters of a hash leave the device.
 - Secure share links: send one entry to someone who doesn't use Darwish Pass. The entry is encrypted in the browser with a key that sits only in the link's `#` part, which browsers never send to a server. You choose how long the link lasts (1 hour to 30 days) and how many times it opens (1 to 100); after that the server deletes it. Send it on WhatsApp in one tap, see your open links in Settings and cancel any of them.
@@ -43,6 +45,7 @@ Features:
 - The master password never leaves the device. Argon2id (64 MiB, 3 passes) turns it into a key, and HKDF splits that into a login key and an encryption key.
 - A random 256-bit vault key encrypts every record with AES-256-GCM. The server stores only ciphertext and a scrypt hash of the login key.
 - The recovery code (shown once when you create the account) can also unwrap the vault key. Without the master password or the recovery code, the data cannot be read, by the server or by anyone.
+- A family card's code unwraps its own copy of the vault key. The code is made in the owner's browser and only a hash of a key derived from it is stored, so the server can match a card but not open the vault with it. The server holds back that wrapped key and the records until the waiting time is over: the wait is enforced by the server, the secrecy by the encryption. Family codes and recovery codes are derived separately, so one never works as the other.
 - The extension keeps the unlocked key only in memory and in `chrome.storage.session` (RAM, cleared when the browser closes). A page gets a password only after you pick an entry, and only if that entry belongs to that page's address. Router/IP entries must match host and port exactly.
 
 ## Development
@@ -175,7 +178,7 @@ To see the owner's dashboard, put your account's id in `.env` next to `ecosystem
 node -e "const {DatabaseSync}=require('node:sqlite');console.table(new DatabaseSync('server/data/vault.db',{readOnly:true}).prepare('SELECT id, email FROM users').all())"
 ```
 
-WhatsApp sign-in alerts link to `PUBLIC_URL` (set in `ecosystem.config.cjs`) and show the time in `TIME_ZONE` (default `Africa/Cairo`).
+WhatsApp alerts link to `PUBLIC_URL` (set in `ecosystem.config.cjs`) and show the time in `TIME_ZONE` (default `Africa/Cairo`).
 
 Data lives in `server/data/`: `vault.db` holds encrypted records, and `server-secret` holds a random key used to hide whether an email has an account. Back up the whole folder, for example to a NAS.
 
@@ -189,5 +192,5 @@ On a phone, open the vault's address and tap **Install app** (Android, or Chrome
 - **Play Store release** of the Android app (release signing key, store listing).
 - **Firefox extension.** Same code, with a Firefox-specific manifest.
 - Two-step sign-in for the account itself (TOTP), on top of the master password.
-- Sharing entries with family or staff (per-entry keys encrypted to each person's public key).
+- Sharing chosen entries with family or staff day to day (per-entry keys encrypted to each person's public key).
 - Passkeys support.

@@ -1,6 +1,6 @@
 // Where the vault opens. The server can keep that address to itself (VAULT_PATH): the public site
 // doesn't show it, and only a signed-in account is told it. The vault's own page carries it in a tag;
-// the other pages that load this code (/join/, /s/, /r/) don't have it.
+// the other pages that load this code (/join/, /s/, /r/, /family/) don't have it.
 import { isNativeApp, NATIVE_SERVER } from '../native/autofill';
 
 let path = document.querySelector<HTMLMetaElement>('meta[name="vault-path"]')?.content ?? null;

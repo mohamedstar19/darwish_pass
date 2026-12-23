@@ -166,6 +166,42 @@ export function alertMessage({ kind, lang, email, device, at, ip, country, link,
   ].join('\n');
 }
 
+const FAMILY_TEXT = {
+  ar: {
+    asked: '*درويش باس: طلب فتح خزنتك*',
+    askedWhat: (who) => `شخص يحمل كارت العائلة الخاص بحسابك ${who} طلب فتح خزنتك.`,
+    opensAt: (when) => `إن لم ترفض، ستُفتح له يوم ${when}، ويرى كل ما فيها.`,
+    refuse: 'أنت بخير؟ ارفض الطلب من هنا:',
+    daily: 'ستصلك هذه الرسالة كل يوم حتى ذلك الموعد.',
+    opened: '*درويش باس: فُتحت خزنتك*',
+    openedWhat: (who) => `انتهت مدة الانتظار، وفتح شخص يحمل كارت العائلة خزنة حسابك ${who}، ورأى كل ما فيها.`,
+    close: 'أنت بخير؟ أغلقها من هنا:',
+    after: 'ثم غيّر كلمات المرور المهمة، فقد رآها أو حفظ نسخة منها.',
+    noLink: 'للرفض، افتح خزنتك واضغط «رفض الطلب».',
+  },
+  en: {
+    asked: '*Darwish Pass: request to open your vault*',
+    askedWhat: (who) => `Someone holding a family card of your account ${who} asked to open your vault.`,
+    opensAt: (when) => `If you don’t refuse, it opens for them on ${when}, with everything in it.`,
+    refuse: 'Are you OK? Refuse the request here:',
+    daily: 'You’ll get this message every day until then.',
+    opened: '*Darwish Pass: your vault was opened*',
+    openedWhat: (who) => `The waiting time ended, and someone holding a family card opened the vault of your account ${who} and saw everything in it.`,
+    close: 'Are you OK? Close it here:',
+    after: 'Then change your important passwords: they were seen, and may have been saved.',
+    noLink: 'To refuse, open your vault and press “Refuse the request”.',
+  },
+};
+
+/** To the owner: a trusted person asked for the vault (sent every day of the wait), or opened it. */
+export function familyMessage({ lang, email, opened, opensAt, link, timeZone }) {
+  const T = FAMILY_TEXT[lang === 'en' ? 'en' : 'ar'];
+  const who = maskEmail(email);
+  return opened
+    ? [T.opened, T.openedWhat(who), '', ...(link ? [T.close, link] : [T.noLink]), T.after].join('\n')
+    : [T.asked, T.askedWhat(who), T.opensAt(timeText(opensAt, lang, timeZone)), '', ...(link ? [T.refuse, link] : [T.noLink]), '', T.daily].join('\n');
+}
+
 /** The message sent by "Send a test message" in Settings. */
 export function testMessage({ lang, email }) {
   const who = maskEmail(email);

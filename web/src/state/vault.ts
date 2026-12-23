@@ -19,6 +19,7 @@ import {
 } from '../crypto/vault-crypto';
 import { idb } from '../lib/idb';
 import { uuid } from '../lib/encoding';
+import { readFamily, type FamilyMember } from '../lib/family';
 import { asDevice, fromStored, toStored, withPasswordHistory } from '../lib/vault-logic';
 import type { ImportCandidate } from '../lib/csv';
 import type {
@@ -82,6 +83,8 @@ interface VaultState {
   otpPending: OtpPending | null;
   otp: OtpInfo | null;
   subscription: Subscription | null;
+  /** People with a card that opens this vault. */
+  family: FamilyMember[];
 }
 
 export const useVault = create<VaultState>(() => ({
@@ -98,6 +101,7 @@ export const useVault = create<VaultState>(() => ({
   otpPending: null,
   otp: null,
   subscription: null,
+  family: [],
 }));
 
 const get = useVault.getState;
@@ -117,9 +121,9 @@ const lang = () => usePrefs.getState().lang;
 
 const cacheKey = (userId: string) => `vault:${userId}`;
 // Inside the Android app the page runs at https://localhost: links must point at the real server.
-const shareOrigin = () => (isNativeApp() ? NATIVE_SERVER : location.origin);
+export const shareOrigin = () => (isNativeApp() ? NATIVE_SERVER : location.origin);
 
-function toAppError(e: unknown): AppError {
+export function toAppError(e: unknown): AppError {
   if (e instanceof AppError) return e;
   if (e instanceof CryptoError) return new AppError(e.message === 'unsafe-kdf' ? 'unsafeKdf' : 'wrongPassword');
   if (e instanceof ApiError) {
@@ -136,6 +140,10 @@ function toAppError(e: unknown): AppError {
       licensor_unavailable: 'licensorUnavailable',
       messages_not_enabled: 'messagesNotEnabled',
       alert_test_failed: 'alertTestFailed',
+      family_unknown: 'familyUnknown',
+      family_refused: 'familyRefused',
+      family_not_open: 'familyNotOpen',
+      family_full: 'familyFull',
     };
     if (known[e.code]) return new AppError(known[e.code], e.detail);
     if (e.status === 429) return new AppError('tooMany');
@@ -176,7 +184,7 @@ export function lastEmail(): string {
   return localStorage.getItem(LAST_EMAIL_KEY) ?? '';
 }
 
-async function decryptRecords(key: CryptoKey, records: RawRecord[]) {
+export async function decryptRecords(key: CryptoKey, records: RawRecord[]) {
   const items: VaultItem[] = [];
   const folders: VaultFolder[] = [];
   let settings = { revision: 0, data: defaultSettings() };
@@ -385,6 +393,7 @@ export function lock() {
     folders: [],
     settings: { revision: 0, data: defaultSettings() },
     recoveryCode: null,
+    family: [],
   });
 }
 
@@ -410,7 +419,7 @@ export function dismissRecoveryCode() {
 }
 
 /** Run an API call; if the session token expired, sign in again silently and retry once. */
-async function authed<T>(fn: () => Promise<T>): Promise<T> {
+export async function authed<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
@@ -432,6 +441,7 @@ async function authed<T>(fn: () => Promise<T>): Promise<T> {
 // Counts saves and deletes, and syncs. A sync's answer can be older than a save that finished
 // while it was on the way: that answer would hide the new entry, so it is thrown away.
 let writeSeq = 0;
+export const noteWrite = () => void writeSeq++;
 let syncSeq = 0;
 
 export async function sync() {
@@ -453,7 +463,9 @@ export async function sync() {
       persistAccount({ ...acc, protectedKey: res.protectedKey, kdf: res.kdf, name: res.user.name, admin: res.user.admin, vaultPath: res.user.vaultPath });
     }
     rawRecords = res.records;
-    set({ otp: res.otp ?? null, subscription: res.subscription ?? null });
+    const family = await readFamily(vaultKey, res.family ?? []);
+    // The vault may have been locked while the answer was on the way.
+    set({ otp: res.otp ?? null, subscription: res.subscription ?? null, family: get().vaultKey ? family : [] });
     await idb.set(cacheKey(account.userId), rawRecords);
     if (get().vaultKey) await applyRecords(vaultKey);
     set({ offline: false });
@@ -603,7 +615,7 @@ export async function importItems(candidates: ImportCandidate[], onProgress: (do
 
 // ---------- account ----------
 
-async function verifyMaster(password: string) {
+export async function verifyMaster(password: string) {
   const acc = get().account;
   if (!acc) throw new AppError('generic');
   try {

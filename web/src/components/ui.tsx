@@ -128,7 +128,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close.current();
     window.addEventListener('keydown', onKey);
     const prev = document.activeElement as HTMLElement | null;
-    ref.current?.querySelector<HTMLElement>('input, textarea, select, button:not(.modal-close)')?.focus();
+    ref.current?.querySelector<HTMLElement>('input, textarea, select, button:not(.modal-close)')?.focus({ preventScroll: true });
     return () => {
       window.removeEventListener('keydown', onKey);
       prev?.focus?.();
@@ -146,6 +146,17 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
         <div className="modal-body">{children}</div>
         {footer && <footer className="modal-foot">{footer}</footer>}
       </div>
+    </div>
+  );
+}
+
+/** A recovery or family code. In two joined lines, not loose groups: in an Arabic page those could be read, and typed, from the right. */
+export function CodeBlock({ code }: { code: string }) {
+  const half = code.length / 2 + 0.5;
+  return (
+    <div className="recovery-code mono" dir="ltr">
+      <span>{code.slice(0, half)}</span>
+      <span>{code.slice(half)}</span>
     </div>
   );
 }

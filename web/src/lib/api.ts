@@ -69,12 +69,34 @@ export interface Subscription {
   subscribeUrl?: string | null;
 }
 
+/** A trusted person's card. meta is their name, encrypted with the vault key. */
+export interface FamilyRow {
+  id: string;
+  meta: string;
+  waitDays: number;
+  requestedAt: number | null;
+  opensAt: number | null;
+  openedAt: number | null;
+  refusedAt: number | null;
+}
+
+/** What somebody holding a family card is told. */
+export interface FamilyView {
+  state: 'closed' | 'waiting' | 'open';
+  owner: string;
+  waitDays: number;
+  opensAt: number | null;
+  refusedAt: number | null;
+  askAgainAt: number | null;
+}
+
 export interface SyncResponse {
   user: PublicUser;
   kdf: KdfParams;
   protectedKey: string;
   otp?: OtpInfo;
   subscription?: Subscription;
+  family?: FamilyRow[];
   records: RawRecord[];
   serverTime: number;
 }
@@ -230,6 +252,15 @@ export const api = {
   alertSignOut: (token: string) => call<{ ok: true; vaultPath: string }>('POST', `/api/alerts/${encodeURIComponent(token)}/signout`),
   peekShare: (id: string) => call<{ expiresAt: number; viewsLeft: number }>('GET', `/api/shares/${encodeURIComponent(id)}`),
   openShare: (id: string) => call<{ data: string; expiresAt: number; viewsLeft: number }>('POST', `/api/shares/${encodeURIComponent(id)}/open`),
+  addFamily: (body: { authKey: string; codeKey: string; protectedKey: string; meta: string; waitDays: number }) =>
+    call<{ family: FamilyRow[] }>('POST', '/api/family', body),
+  refuseFamily: (id: string) => call<{ family: FamilyRow[] }>('POST', `/api/family/${encodeURIComponent(id)}/refuse`),
+  removeFamily: (id: string) => call<{ family: FamilyRow[] }>('DELETE', `/api/family/${encodeURIComponent(id)}`),
+  familyLook: (codeKey: string) => call<FamilyView>('POST', '/api/family/look', { codeKey }),
+  familyAsk: (codeKey: string) => call<FamilyView>('POST', '/api/family/ask', { codeKey }),
+  familyOpen: (codeKey: string) => call<FamilyView & { protectedKey: string; records: RawRecord[] }>('POST', '/api/family/open', { codeKey }),
+  familyStopInfo: (token: string) => call<{ askedAt: number; opensAt: number; openedAt: number | null }>('GET', `/api/family/stop/${encodeURIComponent(token)}`),
+  familyStop: (token: string) => call<{ ok: true; vaultPath: string }>('POST', `/api/family/stop/${encodeURIComponent(token)}`),
   sessions: () => call<{ current: string; sessions: SessionInfo[] }>('GET', '/api/sessions'),
   adminOverview: () => call<AdminOverview>('GET', '/api/admin/overview'),
   adminDevices: (id: string) => call<{ devices: AdminDevice[] }>('GET', `/api/admin/customers/${encodeURIComponent(id)}/devices`),

@@ -13,6 +13,7 @@ import { SaveRequestHost } from './native/NativeViews';
 import { MasterPromptHost } from './components/MasterPrompt';
 import { ShareViewer, isShareViewer } from './views/ShareViewer';
 import { AlertViewer, isAlertViewer } from './views/AlertViewer';
+import { FamilyViewer, isFamilyViewer } from './views/FamilyViewer';
 
 /** Android WebView 140+ draws the page behind the system bars (viewport-fit=cover); older ones get a strip
  * kept clear by Capacitor. Same rule as Capacitor's SystemBars. */
@@ -65,14 +66,15 @@ export function App() {
   const t = useT();
   const phase = useVault((s) => s.phase);
   const otpPending = useVault((s) => Boolean(s.otpPending));
-  const [shareView] = useState(isShareViewer);
-  const [alertView] = useState(isAlertViewer);
+  // Pages that need no account: a secure share link (/s/#…) shows only the shared entry, a WhatsApp
+  // alert's link (/r/#…) only its question, a family card (/family/#…) only what it opens.
+  const [Page] = useState(() => (isShareViewer() ? ShareViewer : isAlertViewer() ? AlertViewer : isFamilyViewer() ? FamilyViewer : null));
   useDocumentPrefs();
   useEffect(boot, []);
   const vaultPath = useVault((s) => s.account?.vaultPath);
   useEffect(() => {
-    if (vaultPath && !shareView && !alertView) settleAt(vaultPath);
-  }, [vaultPath, shareView, alertView]);
+    if (vaultPath && !Page) settleAt(vaultPath);
+  }, [vaultPath, Page]);
 
   if (!window.isSecureContext || !globalThis.crypto?.subtle) {
     return (
@@ -84,13 +86,12 @@ export function App() {
     );
   }
 
-  // A secure share link (/s/#…) shows only the shared entry: no account, no vault.
-  // The same for a WhatsApp alert's "not you?" link (/r/#…).
-  if (shareView || alertView) {
+  if (Page) {
     return (
       <>
-        {shareView ? <ShareViewer /> : <AlertViewer />}
+        <Page />
         <Toasts />
+        <ConfirmHost />
       </>
     );
   }

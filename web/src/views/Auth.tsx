@@ -20,10 +20,11 @@ import {
 } from '../state/vault';
 import { useUi } from '../state/ui';
 import { estimateStrength } from '../lib/strength';
-import { Banner, Button, Field, Modal, Segmented } from '../components/ui';
+import { Banner, Button, CodeBlock, Field, Modal, Segmented } from '../components/ui';
 import { InstallButton } from '../components/InstallButton';
 import { CopyButton, StrengthMeter } from '../components/secret';
 import { atVault, vaultUrl } from '../lib/address';
+import { isNativeApp } from '../native/autofill';
 
 type Mode = 'login' | 'register' | 'recover' | 'find';
 
@@ -475,11 +476,7 @@ export function RecoveryKit({ code, onDone }: { code: string; onDone?: () => voi
   return (
     <Modal title={t('recoveryKitTitle')} onClose={finish}>
       <p>{t('recoveryKitBody')}</p>
-      <div className="recovery-code mono" dir="ltr">
-        {code.split('-').map((g, i) => (
-          <span key={i}>{g}</span>
-        ))}
-      </div>
+      <CodeBlock code={code} />
       {link && (
         <p>
           {t('vaultLinkKeep')}{' '}
@@ -490,12 +487,17 @@ export function RecoveryKit({ code, onDone }: { code: string; onDone?: () => voi
       )}
       <div className="row-actions">
         <CopyButton value={code} />
-        <Button icon={<Download size={17} />} onClick={download}>
-          {t('download')}
-        </Button>
-        <Button icon={<Printer size={17} />} onClick={() => window.print()}>
-          {t('print')}
-        </Button>
+        {/* Android's in-app browser neither prints nor saves files from a page. */}
+        {!isNativeApp() && (
+          <>
+            <Button icon={<Download size={17} />} onClick={download}>
+              {t('download')}
+            </Button>
+            <Button icon={<Printer size={17} />} onClick={() => window.print()}>
+              {t('print')}
+            </Button>
+          </>
+        )}
       </div>
       <Button tone="primary" className="btn-block" onClick={finish}>
         {t('savedIt')}

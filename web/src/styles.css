@@ -680,9 +680,9 @@ a {
   font-size: 0.88rem;
 }
 .recovery-code {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
   margin: 1rem 0;
   padding: 1rem;
   border: 2px dashed var(--brass-fill);
@@ -1845,9 +1845,6 @@ a {
   .tag-card {
     padding: 3.4rem 1.25rem 1.5rem;
   }
-  .recovery-code {
-    grid-template-columns: repeat(2, 1fr);
-  }
 }
 
 /* ============ print (recovery code) ============ */
@@ -1868,6 +1865,7 @@ a {
   }
   .modal-foot,
   .modal-close,
+  .modal .no-print,
   .modal .btn,
   .modal .icon-btn {
     display: none !important;
@@ -2710,4 +2708,131 @@ a {
 }
 .locked-guide-keep {
   font-weight: 600;
+}
+
+a.btn {
+  text-decoration: none;
+}
+
+/* ============ trusted family ============ */
+.family-bar {
+  align-items: center;
+}
+.family-asked {
+  color: var(--danger);
+  font-weight: 500;
+}
+.family-card {
+  display: flex;
+  align-items: center;
+  gap: 1.2rem;
+  margin-block: 1rem;
+}
+.family-card .qr {
+  flex: none;
+}
+.family-steps {
+  margin: 0;
+  padding-inline-start: 1.3rem;
+  display: grid;
+  gap: 0.5rem;
+}
+@media (max-width: 480px) {
+  .family-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .family-card .qr {
+    align-self: center;
+  }
+}
+
+/* The page a family card opens, once the wait is over: the whole vault, to read. */
+.family-page {
+  min-block-size: 100dvh;
+  max-inline-size: 760px;
+  margin-inline: auto;
+  padding: calc(1.2rem + var(--safe-top)) 1.2rem 3rem;
+}
+.family-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block-end: 1.6rem;
+}
+.family-head .brand-tagline {
+  display: none;
+}
+.family-head .segmented {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.family-page h1 {
+  margin: 0 0 0.3rem;
+  font-size: 1.6rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.family-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-block: 1.2rem 0.8rem;
+}
+.family-tools .search {
+  flex: 1 1 240px;
+}
+.family-count {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+}
+.family-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-block-start: 1px solid var(--line);
+}
+.family-items > li {
+  border-block-end: 1px solid var(--line);
+}
+.family-items summary {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.7rem 0.2rem;
+  cursor: pointer;
+  list-style: none;
+}
+.family-items summary::-webkit-details-marker {
+  display: none;
+}
+.family-name {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+}
+.family-name strong {
+  max-inline-size: 100%;
+  align-self: flex-start;
+  overflow-wrap: anywhere;
+}
+.family-name .muted {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.7rem;
+  font-size: 0.86rem;
+}
+.family-name bdi {
+  overflow-wrap: anywhere;
+}
+.family-entry {
+  display: grid;
+  gap: 0.8rem;
+  padding: 0.2rem 0 1.2rem;
+}
+.family-entry > p {
+  margin: 0;
+  font-size: 0.9rem;
 }

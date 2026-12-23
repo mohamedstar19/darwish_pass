@@ -31,6 +31,7 @@ import { SubscriptionCard, WhatsAppCard } from './AccountCards';
 import { isNativeApp } from '../native/autofill';
 import { AutofillCard } from '../native/NativeViews';
 import { ShareLine } from './ShareDialog';
+import { FamilyCard } from './FamilyCard';
 
 const errKey = (e: unknown) => `err_${e instanceof AppError ? e.code : 'generic'}` as TKey;
 
@@ -535,6 +536,7 @@ export function SettingsView() {
       </Card>
 
       <WhatsAppCard />
+      <FamilyCard />
 
       <Card title={t('account')}>
         <p dir="ltr" className="account-email">

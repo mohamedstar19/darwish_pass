@@ -21,18 +21,25 @@ const tokenFromHash = (hash: string) => {
   return /^[A-Za-z0-9_-]{43}$/.test(token) ? token : null;
 };
 
-export function AlertViewer() {
-  const t = useT();
-  const lang = usePrefs((p) => p.lang);
-  const [token] = useState(() => tokenFromHash(location.hash));
-  const [state, setState] = useState<State>({ kind: 'checking' });
-  const failed = (e: unknown): State => (e instanceof ApiError && e.status === 0 ? { kind: 'offline' } : { kind: 'gone' });
+/** The link in a message about a family card: #f.<id>.<signature>. */
+const familyToken = (hash: string) => /^#f\.([a-f0-9]{32}\.[A-Za-z0-9_-]{43})$/.exec(hash)?.[1] ?? null;
 
+export function AlertViewer() {
+  const [stop] = useState(() => familyToken(location.hash));
   useEffect(() => {
     const reload = () => location.reload();
     window.addEventListener('hashchange', reload);
     return () => window.removeEventListener('hashchange', reload);
   }, []);
+  return stop ? <FamilyStop token={stop} /> : <SignInAlert />;
+}
+
+function SignInAlert() {
+  const t = useT();
+  const lang = usePrefs((p) => p.lang);
+  const [token] = useState(() => tokenFromHash(location.hash));
+  const [state, setState] = useState<State>({ kind: 'checking' });
+  const failed = (e: unknown): State => (e instanceof ApiError && e.status === 0 ? { kind: 'offline' } : { kind: 'gone' });
 
   useEffect(() => {
     document.title = t('raPageTitle');
@@ -95,6 +102,74 @@ export function AlertViewer() {
           </>
         )}
         {state.kind === 'gone' && <Banner tone="warn">{t('raGone')}</Banner>}
+        {state.kind === 'offline' && <Banner tone="danger">{t('err_offline')}</Banner>}
+      </main>
+    </div>
+  );
+}
+
+type StopState = { kind: 'checking' } | { kind: 'asked'; opensAt: number; openedAt: number | null; askedAt: number; busy?: boolean } | { kind: 'done'; opened: boolean; vaultPath: string } | { kind: 'gone' } | { kind: 'offline' };
+
+/** The owner refuses a family card's request, or closes the vault it opened. */
+function FamilyStop({ token }: { token: string }) {
+  const t = useT();
+  const lang = usePrefs((p) => p.lang);
+  const [state, setState] = useState<StopState>({ kind: 'checking' });
+  const failed = (e: unknown): StopState => (e instanceof ApiError && e.status === 0 ? { kind: 'offline' } : { kind: 'gone' });
+
+  useEffect(() => {
+    document.title = t('fsPageTitle');
+    api.familyStopInfo(token).then(
+      (info) => setState({ kind: 'asked', ...info }),
+      (e) => setState(failed(e)),
+    );
+  }, [token]);
+
+  async function refuse() {
+    if (state.kind !== 'asked') return;
+    setState({ ...state, busy: true });
+    try {
+      const { vaultPath } = await api.familyStop(token);
+      setState({ kind: 'done', opened: Boolean(state.openedAt), vaultPath });
+    } catch (e) {
+      setState(failed(e));
+    }
+  }
+
+  return (
+    <div className="auth-page share-page">
+      <div className="auth-top">
+        <LangSwitch />
+      </div>
+      <main className="tag-card share-card">
+        <span className="tag-card-hole" aria-hidden />
+        <Brand />
+        {state.kind === 'checking' && <p className="muted">{t('svChecking')}</p>}
+        {state.kind === 'asked' && (
+          <>
+            <h1 className="share-heading">{t(state.openedAt ? 'fsTitleOpened' : 'fsTitle')}</h1>
+            <p>
+              {state.openedAt
+                ? t('fsBodyOpened', { date: formatDate(lang, state.openedAt) })
+                : t('fsBody', { date: formatDate(lang, state.askedAt), opens: formatDate(lang, state.opensAt) })}
+            </p>
+            <Button tone="danger" className="btn-block" icon={<ShieldAlert size={17} />} busy={state.busy} onClick={() => void refuse()}>
+              {t(state.openedAt ? 'fsClose' : 'famRefuse')}
+            </Button>
+          </>
+        )}
+        {state.kind === 'done' && (
+          <>
+            <Banner tone="info" title={t(state.opened ? 'fsDoneOpened' : 'fsDone')}>
+              {state.opened && <p>{t('fsChange')}</p>}
+              <p>{t('fsRemove', { section: t('famTitle') })}</p>
+            </Banner>
+            <a className="btn btn-primary btn-block" href={state.vaultPath}>
+              {t('raOpenVault')}
+            </a>
+          </>
+        )}
+        {state.kind === 'gone' && <Banner tone="warn">{t('fsGone')}</Banner>}
         {state.kind === 'offline' && <Banner tone="danger">{t('err_offline')}</Banner>}
       </main>
     </div>

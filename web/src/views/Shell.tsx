@@ -30,6 +30,7 @@ import { GeneratorView } from './GeneratorView';
 import { SecurityView } from './SecurityView';
 import { SettingsView } from './SettingsView';
 import { RecoveryKit } from './Auth';
+import { FamilyBar } from './FamilyCard';
 import { daysLeft } from './AccountCards';
 import { CompanyIcon, TYPE_ICON } from './itemMeta';
 import { companyFromKey, companyName, topCompanies } from '../lib/companies';
@@ -380,6 +381,7 @@ export function Shell() {
             <CloudOff size={16} /> {t('offline')}
           </div>
         )}
+        <FamilyBar />
         {(sub?.state === 'expired' || trialEnding) && view !== 'settings' && (
           <div className={`sub-bar ${sub?.state === 'expired' ? 'sub-bar-ended' : ''}`} role="status">
             <span>{sub?.state === 'expired' ? t('subBannerExpired') : t('subBannerTrial', { n: daysLeft(sub?.until) })}</span>

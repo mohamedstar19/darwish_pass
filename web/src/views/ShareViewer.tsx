@@ -23,7 +23,7 @@ type State =
 /** True on /s/ — the page a secure share link opens. It needs no account. */
 export const isShareViewer = () => /\/s\/?$/.test(location.pathname);
 
-function SharedFields({ e }: { e: SharedEntry }) {
+export function SharedFields({ e }: { e: SharedEntry }) {
   const t = useT();
   return (
     <>

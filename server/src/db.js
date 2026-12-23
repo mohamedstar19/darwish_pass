@@ -78,6 +78,23 @@ CREATE TABLE IF NOT EXISTS login_alerts (
 );
 CREATE INDEX IF NOT EXISTS login_alerts_user ON login_alerts(user_id);
 
+-- Trusted family: who may read the vault if its owner dies, after asking and waiting. protected_key is
+-- the vault key encrypted with the code on that person's card, meta (their name) with the vault key.
+CREATE TABLE IF NOT EXISTS family (
+  id            TEXT PRIMARY KEY,
+  user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash     TEXT NOT NULL UNIQUE,   -- sha256 of a key derived from the code (160 random bits)
+  protected_key TEXT NOT NULL,
+  meta          TEXT NOT NULL,
+  wait_days     INTEGER NOT NULL,
+  created_at    INTEGER NOT NULL,
+  requested_at  INTEGER,                -- they asked; the wait counts from here
+  opened_at     INTEGER,                -- the wait ended and they opened the vault
+  refused_at    INTEGER,                -- the owner's last refusal
+  told          TEXT                    -- last WhatsApp message about this request
+);
+CREATE INDEX IF NOT EXISTS family_user ON family(user_id);
+
 -- How many times each app was downloaded, per day and version. No addresses, nobody's identity.
 CREATE TABLE IF NOT EXISTS downloads (
   day      TEXT NOT NULL,       -- YYYY-MM-DD in the server's display time zone

@@ -201,10 +201,14 @@ export function normalizeRecoveryCode(code: string): string | null {
   return clean;
 }
 
-export async function keysFromRecoveryCode(code: string): Promise<DerivedKeys> {
+export const keysFromRecoveryCode = (code: string) => keysFromCode(code, 'recovery');
+/** The code on a trusted person's card. Kept apart from recovery codes: one never works as the other. */
+export const keysFromFamilyCode = (code: string) => keysFromCode(code, 'family');
+
+async function keysFromCode(code: string, use: 'recovery' | 'family'): Promise<DerivedKeys> {
   const clean = normalizeRecoveryCode(code);
   if (!clean) throw new CryptoError('bad-recovery-code');
-  const master = await hkdf(utf8('darwish-pass-recovery:' + clean), 'darwish-pass/v1/recovery');
+  const master = await hkdf(utf8(`darwish-pass-${use}:${clean}`), `darwish-pass/v1/${use}`);
   try {
     return await deriveKeys(master);
   } finally {

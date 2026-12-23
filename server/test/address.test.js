@@ -77,7 +77,7 @@ test('with a secret address, the vault opens there and nowhere else', async (t) 
 
 test('nothing a stranger can open gives the secret address away', async (t) => {
   const get = start(t, WORD);
-  for (const url of ['/', '/index.html', '/join/', '/s/', '/r/', '/app/', '/app/sw.js', '/app/manifest.webmanifest', '/app/assets/index.js', '/robots.txt', '/api/health', '/api/account', '/api/sync', '/api/nothing', '/get/nothing']) {
+  for (const url of ['/', '/index.html', '/join/', '/s/', '/r/', '/family/', '/app/', '/app/sw.js', '/app/manifest.webmanifest', '/app/assets/index.js', '/robots.txt', '/api/health', '/api/account', '/api/sync', '/api/nothing', '/get/nothing']) {
     const r = await get(url);
     assert.ok(!(r.body + JSON.stringify(r.headers)).includes(WORD), url);
   }

@@ -6,6 +6,7 @@ import { createHash, createHmac } from 'node:crypto';
 import { openDb, tx } from './db.js';
 import { adminRoutes, downloadCounter } from './admin.js';
 import { alertMessage, describeDevice, placeText, testMessage } from './alerts.js';
+import { familyAccess } from './family.js';
 import { licensorClient, normalizePhone, otpClient, phoneHint } from './integrations.js';
 import {
   HttpError,
@@ -191,6 +192,7 @@ export function buildApp(config) {
     q.purgeTrusted.run(now);
     q.purgeShares.run(now);
     q.purgeAlerts.run(now);
+    track(family.remind());
     for (const [id, c] of challenges) if (now - c.createdAt > CHALLENGE_TTL) challenges.delete(id);
   }, 10 * 60 * 1000);
   purge.unref?.();
@@ -214,6 +216,10 @@ export function buildApp(config) {
   const ALERT_TOKEN = /^[A-Za-z0-9_-]{43}$/;
   const pendingAlerts = new Set();
   app.decorate('alertsSettled', () => Promise.all([...pendingAlerts]));
+  function track(sending) {
+    pendingAlerts.add(sending);
+    void sending.finally(() => pendingAlerts.delete(sending));
+  }
 
   function rememberLang(req, user) {
     const lang = req.body?.lang;
@@ -243,9 +249,7 @@ export function buildApp(config) {
       kind, lang: user.lang, email: user.email, device, at: now, ip, country,
       link: base ? `${base}/r/#${token}` : '', timeZone: config.timeZone,
     });
-    const sending = otp.message(user.phone, text, `dp-${kind}-${sessionId}`);
-    pendingAlerts.add(sending);
-    void sending.finally(() => pendingAlerts.delete(sending));
+    track(otp.message(user.phone, text, `dp-${kind}-${sessionId}`));
   }
 
   function publicUser(u) {
@@ -412,6 +416,9 @@ export function buildApp(config) {
     limit(req, 'proof', 10, 15 * 60 * 1000, user.id);
     if (!(await verifySecret(authKey, user.auth_hash))) throw new HttpError(403, 'invalid_credentials');
   }
+
+  const family = familyAccess({ db, config, otp, limit, publicBase, cipherText, requireMasterProof, track });
+  app.decorate('familyRemind', family.remind);
 
   // ---------- public routes ----------
   app.get('/api/health', async () => ({
@@ -604,9 +611,12 @@ export function buildApp(config) {
     return { ok: true, vaultPath: config.vaultPath };
   });
 
+  family.publicRoutes(app);
+
   // ---------- authenticated routes ----------
   app.register(async (auth) => {
     auth.addHook('preHandler', requireAuth);
+    family.ownerRoutes(auth);
 
     auth.post('/api/auth/logout', async (req) => {
       q.deleteSession.run(req.session.id, req.userId);
@@ -767,6 +777,7 @@ export function buildApp(config) {
         kdf: JSON.parse(user.kdf),
         otp: otpInfo(user),
         subscription: await subscription(user),
+        family: family.list(user.id),
         records: q.listRecords.all(req.userId).map((r) => ({
           kind: r.kind,
           id: r.id,
@@ -906,6 +917,9 @@ export function buildApp(config) {
     app.get('/s/', (req, reply) => appPage(reply));
     app.get('/r', (req, reply) => reply.redirect('/r/'));
     app.get('/r/', (req, reply) => appPage(reply));
+    // For the family of an account's owner: /family/#<code on their card>.
+    app.get('/family', (req, reply) => reply.redirect('/family/'));
+    app.get('/family/', (req, reply) => appPage(reply));
   }
   // With a secret address, the "Open your vault" buttons stay hidden until site.js finds a signed-in account.
   const siteHtml = hasSite ? versionedPage(config.siteDir).replaceAll('data-vault href="/app/"', secret ? 'data-vault hidden' : 'data-vault href="/app/"') : null;
