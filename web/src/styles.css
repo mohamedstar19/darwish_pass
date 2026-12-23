@@ -889,6 +889,39 @@ a {
   padding: 0.5rem 1.1rem 0.4rem;
   color: var(--text-2);
 }
+.list-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-inline-end: 0.9rem;
+}
+.list-title-row .list-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
+  min-height: 32px;
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 0.83rem;
+}
+.group-toggle:hover {
+  background: var(--surface-2);
+}
+.group-toggle.on {
+  border-color: transparent;
+  background: var(--brass-soft);
+  color: var(--text);
+}
 .item-list {
   list-style: none;
   margin: 0;
@@ -929,6 +962,64 @@ a {
   background: var(--surface-2);
   color: var(--text-2);
   flex: none;
+}
+.company-icon svg {
+  inline-size: 56%;
+  block-size: 56%;
+}
+/* Keeps black and white logo tiles visible on a background of their own color. */
+.company-icon {
+  box-shadow: inset 0 0 0 1px rgba(128, 150, 158, 0.28);
+}
+.company-letter {
+  font-weight: 600;
+  font-size: 1.05rem;
+  line-height: 1;
+}
+.nav-company {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 5px;
+}
+.nav-company .company-letter {
+  font-size: 0.72rem;
+}
+.company-count {
+  flex: none;
+  min-inline-size: 1.6rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 99px;
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.company-chevron {
+  flex: none;
+  color: var(--text-2);
+  transition: rotate 0.18s var(--ease);
+}
+.company.open .company-chevron {
+  rotate: 180deg;
+}
+/* The rail lines up with the middle of the company's icon above it. */
+.company-items {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  margin-inline-start: calc(0.6rem + 17px);
+  padding: 0;
+  padding-inline-start: calc(0.6rem + 9px); /* names line up with the company's name */
+  border-inline-start: 2px solid var(--line);
+}
+.company-items .item-title-text.mono {
+  font-size: 0.92rem;
+}
+.company-items .type-icon {
+  display: none;
 }
 .item-row.selected .type-icon {
   background: var(--surface-3);

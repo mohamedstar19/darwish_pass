@@ -7,7 +7,7 @@ import { changeDueAt, securityReport, secretOf } from '../lib/vault-logic';
 import { pwnedCount } from '../lib/hibp';
 import type { VaultItem } from '../types';
 import { Button, KeyTag } from '../components/ui';
-import { TypeIcon, placeOf } from './itemMeta';
+import { ItemIcon, placeOf } from './itemMeta';
 
 function Row({ item, extra }: { item: VaultItem; extra?: ReactNode }) {
   const select = useUi((s) => s.select);
@@ -22,7 +22,7 @@ function Row({ item, extra }: { item: VaultItem; extra?: ReactNode }) {
           select(item.id);
         }}
       >
-        <TypeIcon type={item.data.type} size={16} />
+        <ItemIcon d={item.data} size={16} />
         <span className="sec-row-title">{item.data.title}</span>
         <KeyTag text={item.data.label} />
         <span className="sec-row-place mono" dir="ltr">

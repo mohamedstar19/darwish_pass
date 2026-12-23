@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  Building2,
   CloudOff,
   Folder,
   KeyRound,
@@ -20,7 +21,7 @@ import { useUi, type Filter, type View } from '../state/ui';
 import { lock, sync, useVault } from '../state/vault';
 import { ITEM_TYPES, type ItemType } from '../types';
 import { IconButton, Modal } from '../components/ui';
-import { VaultList } from './VaultList';
+import { VaultList, canGroup } from './VaultList';
 import { ItemDetail } from './ItemDetail';
 import { ItemEditor } from './ItemEditor';
 import { GeneratorView } from './GeneratorView';
@@ -28,7 +29,8 @@ import { SecurityView } from './SecurityView';
 import { SettingsView } from './SettingsView';
 import { RecoveryKit } from './Auth';
 import { daysLeft } from './AccountCards';
-import { TYPE_ICON } from './itemMeta';
+import { CompanyIcon, TYPE_ICON } from './itemMeta';
+import { companyFromKey, companyName, topCompanies } from '../lib/companies';
 
 const sameFilter = (a: Filter, b: Filter) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -124,6 +126,9 @@ function NavPage({ view, icon, label }: { view: View; icon: ReactNode; label: st
 function Sidebar() {
   const t = useT();
   const counts = useCounts();
+  const lang = usePrefs((p) => p.lang);
+  const items = useVault((s) => s.items);
+  const companies = useMemo(() => topCompanies(items, lang, 6), [items, lang]);
   const folders = useVault((s) => s.folders);
   const account = useVault((s) => s.account);
   const syncing = useVault((s) => s.syncing);
@@ -143,6 +148,20 @@ function Sidebar() {
             return <NavFilter key={type} filter={{ kind: 'type', type }} icon={<Icon size={18} />} label={t(`type_${type}` as TKey)} count={counts[type]} />;
           })}
         </div>
+        {companies.length > 0 && (
+          <div className="nav-group">
+            <div className="nav-heading">{t('companies')}</div>
+            {companies.map(({ company, count }) => (
+              <NavFilter
+                key={company.key}
+                filter={{ kind: 'company', key: company.key }}
+                icon={<CompanyIcon company={company} className="nav-company" />}
+                label={companyName(company, lang)}
+                count={count}
+              />
+            ))}
+          </div>
+        )}
         {sorted.length > 0 && (
           <div className="nav-group">
             <div className="nav-heading">{t('folders')}</div>
@@ -208,10 +227,12 @@ function BottomNav() {
 function FilterChips() {
   const t = useT();
   const counts = useCounts();
+  const lang = usePrefs((p) => p.lang);
   const folders = useVault((s) => s.folders);
   const { filter, setFilter } = useUi();
   const chips: { f: Filter; label: string; n?: number }[] = [
     { f: { kind: 'all' }, label: t('allItems'), n: counts.all },
+    ...(filter.kind === 'company' ? [{ f: filter as Filter, label: companyName(companyFromKey(filter.key), lang) }] : []),
     { f: { kind: 'favorites' }, label: t('favorites'), n: counts.favorites },
     ...ITEM_TYPES.map((type) => ({ f: { kind: 'type', type } as Filter, label: t(`type_${type}` as TKey), n: counts[type] })),
     ...folders.map((fo) => ({ f: { kind: 'folder', folderId: fo.id } as Filter, label: fo.data.name, n: counts[`folder:${fo.id}`] })),
@@ -250,11 +271,12 @@ function TypePicker({ onPick, onClose }: { onPick: (t: ItemType) => void; onClos
   );
 }
 
-function filterTitle(f: Filter, t: (k: TKey) => string, folderName: (id: string | null) => string): string {
+function filterTitle(f: Filter, t: (k: TKey) => string, lang: 'ar' | 'en', folderName: (id: string | null) => string): string {
   if (f.kind === 'all') return t('allItems');
   if (f.kind === 'favorites') return t('favorites');
   if (f.kind === 'trash') return t('trash');
   if (f.kind === 'type') return t(`type_${f.type}` as TKey);
+  if (f.kind === 'company') return companyName(companyFromKey(f.key), lang);
   return folderName(f.folderId);
 }
 
@@ -262,6 +284,11 @@ function VaultPane() {
   const t = useT();
   const { filter, query, setQuery, selectedId, openEditor } = useUi();
   const folders = useVault((s) => s.folders);
+  const lang = usePrefs((p) => p.lang);
+  const grouped = usePrefs((p) => p.groupByCompany);
+  const setPrefs = usePrefs((p) => p.set);
+  const items = useVault((s) => s.items);
+  const hasSections = useMemo(() => topCompanies(items, lang, 1).length > 0, [items, lang]);
   const [picking, setPicking] = useState(false);
   const search = useRef<HTMLInputElement>(null);
 
@@ -277,7 +304,7 @@ function VaultPane() {
   }, []);
 
   const add = () => (filter.kind === 'type' ? openEditor({ id: null, type: filter.type }) : setPicking(true));
-  const title = filterTitle(filter, t, (id) => folders.find((f) => f.id === id)?.data.name ?? t('noFolder'));
+  const title = filterTitle(filter, t, lang, (id) => folders.find((f) => f.id === id)?.data.name ?? t('noFolder'));
 
   return (
     <div className="vault-pane">
@@ -298,7 +325,15 @@ function VaultPane() {
           </button>
         </div>
         <FilterChips />
-        <h1 className="list-title">{title}</h1>
+        <div className="list-title-row">
+          <h1 className="list-title">{title}</h1>
+          {hasSections && canGroup(filter, query) && (
+            <button type="button" className={`group-toggle ${grouped ? 'on' : ''}`} aria-pressed={grouped} onClick={() => setPrefs({ groupByCompany: !grouped })}>
+              <Building2 size={15} aria-hidden />
+              {t('byCompany')}
+            </button>
+          )}
+        </div>
         <VaultList />
       </div>
       <div className="detail-col">{selectedId ? <ItemDetail key={selectedId} id={selectedId} /> : <div className="detail-empty">{t('selectEntry')}</div>}</div>

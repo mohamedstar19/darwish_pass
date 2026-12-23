@@ -11,7 +11,7 @@ import { Banner, Button, IconButton, KeyTag, confirmDialog } from '../components
 import { DetailRow, PasswordText, CopyButton, TotpCode } from '../components/secret';
 import { QrCode } from '../components/QrCode';
 import { askMasterPassword } from '../components/MasterPrompt';
-import { TypeIcon } from './itemMeta';
+import { ItemIcon } from './itemMeta';
 import { ShareDialog } from './ShareDialog';
 import { HandoverSheet, entriesForLabel } from './HandoverSheet';
 
@@ -64,7 +64,7 @@ export function ItemDetail({ id }: { id: string }) {
         <IconButton label={t('back')} className="mobile-only" onClick={() => history.back()}>
           <ArrowLeft size={20} className="flip" />
         </IconButton>
-        <TypeIcon type={d.type} size={22} />
+        <ItemIcon d={d} size={22} />
         <div className="detail-titles">
           <h2>{d.title}</h2>
           <div className="detail-meta">
