@@ -16,7 +16,7 @@ const sameLabel = (a: string | undefined, b: string) => (a ?? '').trim().toLower
 /** Entries that belong to one location / client, in the order a sheet lists them. */
 export function entriesForLabel(items: VaultItem[], label: string): VaultItem[] {
   return items
-    .filter((i) => !i.data.trashedAt && i.data.type !== 'card' && sameLabel(i.data.label, label))
+    .filter((i) => !i.data.trashedAt && i.data.type !== 'card' && i.data.type !== 'phone' && sameLabel(i.data.label, label))
     .sort((a, b) => ORDER.indexOf(a.data.type) - ORDER.indexOf(b.data.type) || a.data.title.localeCompare(b.data.title));
 }
 

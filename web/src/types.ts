@@ -1,6 +1,6 @@
-export type ItemType = 'login' | 'device' | 'wifi' | 'note' | 'card';
+export type ItemType = 'login' | 'device' | 'wifi' | 'phone' | 'note' | 'card';
 
-export const ITEM_TYPES: ItemType[] = ['login', 'device', 'wifi', 'note', 'card'];
+export const ITEM_TYPES: ItemType[] = ['login', 'device', 'wifi', 'phone', 'note', 'card'];
 
 export interface CustomField {
   name: string;
@@ -10,6 +10,8 @@ export interface CustomField {
 
 export interface PasswordHistoryEntry {
   password: string;
+  /** Phone locks: the unlock pattern that went with it. */
+  pattern?: string;
   changedAt: number;
 }
 
@@ -39,6 +41,9 @@ export interface ItemData {
   // wi-fi
   ssid?: string;
   security?: string;
+  // phone lock (its PIN or password is in `password`)
+  /** Android unlock pattern: dots 1-9 from the top left, in order (see lib/pattern.ts). */
+  pattern?: string;
   // card
   cardholder?: string;
   cardNumber?: string;

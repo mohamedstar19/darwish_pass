@@ -19,7 +19,7 @@ import {
 } from '../crypto/vault-crypto';
 import { idb } from '../lib/idb';
 import { uuid } from '../lib/encoding';
-import { asDevice, withPasswordHistory } from '../lib/vault-logic';
+import { asDevice, fromStored, toStored, withPasswordHistory } from '../lib/vault-logic';
 import type { ImportCandidate } from '../lib/csv';
 import type {
   FolderData,
@@ -184,7 +184,7 @@ async function decryptRecords(key: CryptoKey, records: RawRecord[]) {
     records.map(async (r) => {
       try {
         const aad = `${r.kind}:${r.id}`;
-        if (r.kind === 'item') items.push({ id: r.id, revision: r.revision, data: await decryptJson<ItemData>(key, r.data, aad) });
+        if (r.kind === 'item') items.push({ id: r.id, revision: r.revision, data: fromStored(await decryptJson<ItemData>(key, r.data, aad)) });
         else if (r.kind === 'folder') folders.push({ id: r.id, revision: r.revision, data: await decryptJson<FolderData>(key, r.data, aad) });
         else if (r.kind === 'settings' && r.id === 'main')
           settings = { revision: r.revision, data: { ...defaultSettings(), ...(await decryptJson<VaultSettings>(key, r.data, aad)) } };
@@ -284,8 +284,42 @@ export async function submitOtp(code: string, trust: boolean) {
   } catch (e) {
     const err = toAppError(e);
     // The code can't be used any more: start over from the password.
-    if (err.code === 'otpExpired' || err.code === 'otpLocked') cancelOtp();
+    if (err.code === 'otpExpired' || err.code === 'otpLocked') cancelOtp(err.code);
     throw err;
+  }
+}
+
+const recoveryKeys = (code: string) =>
+  keysFromRecoveryCode(code).catch(() => {
+    throw new AppError('invalidRecovery');
+  });
+
+/** The recovery code instead of the WhatsApp code: the phone that gets it is locked or lost. */
+export async function submitRecoveryInstead(code: string) {
+  const p = get().otpPending;
+  if (!p || !pendingKeys) throw new AppError('signInTimedOut');
+  try {
+    const { authKey } = await recoveryKeys(code);
+    const res = await api.loginRecovery(p.challenge, authKey);
+    const keys = pendingKeys;
+    pendingKeys = null;
+    set({ otpPending: null });
+    await completeLogin(res, keys);
+  } catch (e) {
+    const err = toAppError(e);
+    if (err.code !== 'otpExpired') throw err;
+    // Finding the paper with the code took longer than the sign-in waits.
+    cancelOtp('signInTimedOut');
+  }
+}
+
+/** Where the vault opens, for someone who has the recovery code but not the link. */
+export async function findVault(email: string, code: string): Promise<string> {
+  try {
+    const { authKey } = await recoveryKeys(code);
+    return (await api.findVault(email, authKey)).vaultPath;
+  } catch (e) {
+    throw toAppError(e);
   }
 }
 
@@ -299,9 +333,10 @@ export async function resendOtp() {
   }
 }
 
-export function cancelOtp() {
+/** `notice`: an error for the sign-in screen that comes next. */
+export function cancelOtp(notice: string | null = null) {
   pendingKeys = null;
-  set({ otpPending: null });
+  set({ otpPending: null, authNotice: notice });
 }
 
 export async function unlock(password: string) {
@@ -327,9 +362,7 @@ export async function unlock(password: string) {
 
 export async function recover(email: string, code: string, newPassword: string) {
   try {
-    const recovery = await keysFromRecoveryCode(code).catch(() => {
-      throw new AppError('invalidRecovery');
-    });
+    const recovery = await recoveryKeys(code);
     const { recoveryKey } = await api.recoverStart(email, recovery.authKey);
     const kdf = newKdfParams();
     const keys = await keysFromPassword(newPassword, kdf);
@@ -478,7 +511,7 @@ export async function saveItem(id: string | null, data: ItemData, opts: { touch?
   };
   const next = withPasswordHistory(existing?.data, base, now);
   const itemId = existing?.id ?? uuid();
-  const revision = await putRecord('item', itemId, next, existing?.revision ?? 0);
+  const revision = await putRecord('item', itemId, toStored(next), existing?.revision ?? 0);
   const item: VaultItem = { id: itemId, revision, data: next };
   set((s) => ({ items: existing ? s.items.map((i) => (i.id === itemId ? item : i)) : [...s.items, item] }));
   return item;

@@ -9,13 +9,28 @@ import type { CustomField, ItemData, ItemType } from '../types';
 import { Banner, Button, Field, IconButton, KeyTag, Modal, Select, TextArea, Toggle } from '../components/ui';
 import { StrengthMeter } from '../components/secret';
 import { GeneratorPanel } from '../components/GeneratorPanel';
+import { PatternPad } from '../components/PatternPad';
 
 function blank(type: ItemType, folderId: string | null): ItemData {
   const now = Date.now();
-  return { type, title: '', label: '', username: '', password: '', urls: [''], folderId, createdAt: now, updatedAt: now, protocol: type === 'device' ? 'http' : undefined };
+  return {
+    type,
+    title: '',
+    label: '',
+    username: '',
+    password: '',
+    urls: [''],
+    folderId,
+    createdAt: now,
+    updatedAt: now,
+    protocol: type === 'device' ? 'http' : undefined,
+    // What opens somebody's phone shouldn't be one click away on an unlocked computer.
+    reprompt: type === 'phone' || undefined,
+  };
 }
 
-function PasswordInput({ label, value, onChange, personal }: { label: string; value: string; onChange: (v: string) => void; personal: string[] }) {
+/** `plain`: something the user already has (a phone's PIN), so nothing to generate or to judge. */
+function PasswordInput({ label, value, onChange, personal = [], plain }: { label: string; value: string; onChange: (v: string) => void; personal?: string[]; plain?: boolean }) {
   const t = useT();
   const [shown, setShown] = useState(false);
   const [gen, setGen] = useState(false);
@@ -34,13 +49,15 @@ function PasswordInput({ label, value, onChange, personal }: { label: string; va
             <IconButton label={shown ? t('hide') : t('show')} onClick={() => setShown(!shown)}>
               {shown ? <EyeOff size={17} /> : <Eye size={17} />}
             </IconButton>
-            <IconButton label={t('generate')} className={gen ? 'on' : ''} onClick={() => setGen(!gen)}>
-              <WandSparkles size={17} />
-            </IconButton>
+            {!plain && (
+              <IconButton label={t('generate')} className={gen ? 'on' : ''} onClick={() => setGen(!gen)}>
+                <WandSparkles size={17} />
+              </IconButton>
+            )}
           </>
         }
       />
-      <StrengthMeter password={value} personal={personal} />
+      {!plain && <StrengthMeter password={value} personal={personal} />}
       {gen && (
         <div className="inline-generator">
           <GeneratorPanel
@@ -83,12 +100,14 @@ export function ItemEditor() {
       d.title.trim() ||
       (d.type === 'login' ? displayHost(urls[0]) : d.type === 'device' ? (d.host ?? '').trim() : d.type === 'wifi' ? (d.ssid ?? '').trim() : '');
     if (!title) return setError('err_titleRequired');
+    if (d.type === 'phone' && !d.password && !d.pattern) return setError('err_lockRequired');
     const clean: ItemData = {
       ...d,
       title,
       createdAt: existing ? existing.data.createdAt : Date.now(),
       label: d.label?.trim() || undefined,
       username: d.username?.trim() || undefined,
+      pattern: d.pattern || undefined,
       urls: d.type === 'login' ? urls : undefined,
       fields: (d.fields ?? []).filter((f) => f.name.trim() || f.value),
     };
@@ -131,8 +150,8 @@ export function ItemEditor() {
         }}
       >
         <div className="grid-2">
-          <Field label={t('title')} value={d.title} onChange={(e) => up({ title: e.target.value })} dir="auto" />
-          <Field label={t('label')} value={d.label ?? ''} onChange={(e) => up({ label: e.target.value })} dir="auto" hint={t('labelHint')} trailing={d.label ? <KeyTag text={d.label} /> : undefined} />
+          <Field label={t('title')} placeholder={d.type === 'phone' ? 'Samsung A54' : undefined} value={d.title} onChange={(e) => up({ title: e.target.value })} dir="auto" />
+          <Field label={t(d.type === 'phone' ? 'phoneOwner' : 'label')} value={d.label ?? ''} onChange={(e) => up({ label: e.target.value })} dir="auto" hint={t(d.type === 'phone' ? 'phoneOwnerHint' : 'labelHint')} trailing={d.label ? <KeyTag text={d.label} /> : undefined} />
         </div>
 
         {d.type === 'device' && (
@@ -163,6 +182,13 @@ export function ItemEditor() {
           <div className="grid-2">
             {hasCredentials && <Field label={t('username')} mono dir="ltr" autoComplete="off" value={d.username ?? ''} onChange={(e) => up({ username: e.target.value })} />}
             <PasswordInput label={t('password')} value={d.password ?? ''} onChange={(password) => up({ password })} personal={personal} />
+          </div>
+        )}
+
+        {d.type === 'phone' && (
+          <div className="grid-2 phone-lock">
+            <PasswordInput plain label={t('phonePin')} value={d.password ?? ''} onChange={(password) => up({ password })} />
+            <PatternPad value={d.pattern ?? ''} onChange={(pattern) => up({ pattern })} />
           </div>
         )}
 
@@ -282,7 +308,7 @@ export function ItemEditor() {
         </div>
 
         <div className="grid-2 editor-foot">
-          {d.type !== 'card' && d.type !== 'note' ? (
+          {d.type !== 'card' && d.type !== 'note' && d.type !== 'phone' ? (
             <Select
               label={t('changeEvery')}
               value={String(d.changeEvery ?? 0)}

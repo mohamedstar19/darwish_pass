@@ -10,9 +10,11 @@ import { wifiQrText } from '../lib/share';
 import { Banner, Button, IconButton, KeyTag, confirmDialog } from '../components/ui';
 import { DetailRow, PasswordText, CopyButton, TotpCode } from '../components/secret';
 import { QrCode } from '../components/QrCode';
+import { PatternFigure, PatternRow } from '../components/PatternPad';
 import { askMasterPassword } from '../components/MasterPrompt';
 import { ItemIcon } from './itemMeta';
 import { ShareDialog } from './ShareDialog';
+import { LockedPhoneGuide } from './LockedPhoneGuide';
 import { HandoverSheet, entriesForLabel } from './HandoverSheet';
 
 export function ItemDetail({ id }: { id: string }) {
@@ -135,7 +137,8 @@ export function ItemDetail({ id }: { id: string }) {
           </DetailRow>
         )}
         <DetailRow label={t('username')} value={d.username ?? ''} mono />
-        <DetailRow label={t('password')} value={d.password ?? ''} secret locked={locked} />
+        <DetailRow label={t(d.type === 'phone' ? 'phonePin' : 'password')} value={d.password ?? ''} secret locked={locked} />
+        {d.type === 'phone' && <PatternRow value={d.pattern} locked={locked} />}
         {d.totp && !locked && <TotpCode secret={d.totp} />}
         {d.type === 'login' &&
           (d.urls ?? []).filter(Boolean).map((u, i) => <DetailRow key={i} label={t('website')} value={u} mono href={launchUrl(u)} />)}
@@ -174,13 +177,15 @@ export function ItemDetail({ id }: { id: string }) {
               {showQr && !locked ? t('hideQr') : t('wifiQr')}
             </Button>
           )}
-          {d.label?.trim() && (
+          {d.label?.trim() && d.type !== 'phone' && (
             <Button tone="ghost" icon={<Printer size={16} />} onClick={openSheet}>
               {t('handoverFor', { label: d.label.trim() })}
             </Button>
           )}
         </div>
       )}
+
+      {d.type === 'phone' && !d.trashedAt && <LockedPhoneGuide />}
 
       {d.notes && (
         <section className="detail-notes">
@@ -192,15 +197,16 @@ export function ItemDetail({ id }: { id: string }) {
       {(d.passwordHistory?.length ?? 0) > 0 && !locked && (
         <section className="detail-history">
           <button type="button" className="link history-toggle" onClick={() => setShowHistory(!showHistory)}>
-            <History size={16} /> {t('passwordHistory')} ({d.passwordHistory!.length})
+            <History size={16} /> {t(d.type === 'phone' ? 'lockHistory' : 'passwordHistory')} ({d.passwordHistory!.length})
           </button>
           {showHistory && (
             <ul>
               {d.passwordHistory!.map((h, i) => (
                 <li key={i}>
-                  <PasswordText value={h.password} />
+                  {h.password && <PasswordText value={h.password} />}
+                  {h.pattern && <PatternFigure pattern={h.pattern} label={t('patternSpoken', { dots: [...h.pattern].join(', ') })} />}
                   <span className="muted">{formatDate(lang, h.changedAt)}</span>
-                  <CopyButton value={h.password} secret />
+                  {h.password && <CopyButton value={h.password} secret />}
                 </li>
               ))}
             </ul>
@@ -217,7 +223,7 @@ export function ItemDetail({ id }: { id: string }) {
         </span>
         {d.passwordChangedAt && (
           <span>
-            {t('passwordChanged')}: {formatDate(lang, d.passwordChangedAt)}
+            {t(d.type === 'phone' ? 'lockChanged' : 'passwordChanged')}: {formatDate(lang, d.passwordChangedAt)}
           </span>
         )}
         {due && !d.trashedAt && (

@@ -6,6 +6,7 @@ import {
   AppError,
   cancelOtp,
   dismissRecoveryCode,
+  findVault,
   lastEmail,
   login,
   logout,
@@ -13,6 +14,7 @@ import {
   register,
   resendOtp,
   submitOtp,
+  submitRecoveryInstead,
   unlock,
   useVault,
 } from '../state/vault';
@@ -23,7 +25,7 @@ import { InstallButton } from '../components/InstallButton';
 import { CopyButton, StrengthMeter } from '../components/secret';
 import { atVault, vaultUrl } from '../lib/address';
 
-type Mode = 'login' | 'register' | 'recover';
+type Mode = 'login' | 'register' | 'recover' | 'find';
 
 function errorKey(e: unknown): TKey {
   const code = e instanceof AppError ? e.code : 'generic';
@@ -63,10 +65,90 @@ export function Brand() {
   );
 }
 
+function RecoveryCodeField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const t = useT();
+  return (
+    <Field
+      label={t('recoveryCode')}
+      mono
+      dir="ltr"
+      autoComplete="off"
+      placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+      value={value}
+      onChange={(e) => onChange(e.target.value.toUpperCase())}
+    />
+  );
+}
+
+/** On /join/: the vault's link was on the locked phone. The recovery code proves whose vault it is. */
+function FindVault({ onBack }: { onBack: () => void }) {
+  const t = useT();
+  const [email, setEmail] = useState(lastEmail());
+  const [code, setCode] = useState('');
+  const [path, setPath] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<TKey | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      setPath(await findVault(email.trim().toLowerCase(), code));
+    } catch (err) {
+      setError(errorKey(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="auth-page">
+      <div className="auth-top">
+        <LangSwitch />
+      </div>
+      <form className="tag-card" onSubmit={submit} noValidate>
+        <span className="tag-card-hole" aria-hidden />
+        <Brand />
+        <h1 className="auth-title">{t(path ? 'findDone' : 'findTitle')}</h1>
+        {path ? (
+          <>
+            <div className="vault-link-row">
+              <bdi className="mono vault-link" dir="ltr">
+                {vaultUrl(path)}
+              </bdi>
+              <CopyButton value={vaultUrl(path)} />
+            </div>
+            <p className="muted">{t('findKeep')}</p>
+            <a className="btn btn-primary btn-block" href={path}>
+              {t('raOpenVault')}
+            </a>
+          </>
+        ) : (
+          <>
+            <p className="muted">{t('findBody')}</p>
+            <Field label={t('email')} type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required dir="ltr" />
+            <RecoveryCodeField value={code} onChange={setCode} />
+            {error && <Banner tone="danger">{t(error)}</Banner>}
+            <Button tone="primary" type="submit" busy={busy} className="btn-block" disabled={!email.trim() || !code.trim()}>
+              {t('findAction')}
+            </Button>
+            <div className="auth-links">
+              <button type="button" className="link" onClick={onBack}>
+                {t('createAccount')}
+              </button>
+            </div>
+          </>
+        )}
+      </form>
+    </div>
+  );
+}
+
 export function AuthScreen() {
   const t = useT();
   const notice = useVault((s) => s.authNotice);
-  const [mode, setMode] = useState<Mode>(lastEmail() && atVault() ? 'login' : 'register');
+  const [mode, setMode] = useState<Mode>(!atVault() && location.hash === '#find' ? 'find' : lastEmail() && atVault() ? 'login' : 'register');
   const [email, setEmail] = useState(lastEmail());
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -106,6 +188,8 @@ export function AuthScreen() {
     setConfirm('');
   };
 
+  if (mode === 'find') return <FindVault onBack={() => switchTo('register')} />;
+
   return (
     <div className="auth-page">
       <div className="auth-top">
@@ -121,14 +205,7 @@ export function AuthScreen() {
         <Field label={t('email')} type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required dir="ltr" />
         {mode === 'register' && <Field label={t('name')} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />}
         {mode === 'recover' && (
-          <Field
-            label={t('recoveryCode')}
-            mono
-            dir="ltr"
-            placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-          />
+          <RecoveryCodeField value={code} onChange={setCode} />
         )}
         <Field
           label={mode === 'recover' ? t('newMasterPassword') : t('masterPassword')}
@@ -162,7 +239,14 @@ export function AuthScreen() {
               </button>
             </>
           )}
-          {joining && <p className="muted">{t('joinHaveAccount')}</p>}
+          {joining && (
+            <p className="muted">
+              {t('joinHaveAccount')}{' '}
+              <button type="button" className="link" onClick={() => switchTo('find')}>
+                {t('findLink')}
+              </button>
+            </p>
+          )}
           {!joining && mode !== 'login' && (
             <button type="button" className="link" onClick={() => switchTo('login')}>
               {mode === 'register' ? t('haveAccount') : t('backToSignIn')}
@@ -171,6 +255,51 @@ export function AuthScreen() {
         </div>
       </form>
       <p className="auth-foot muted">{t('about')}</p>
+    </div>
+  );
+}
+
+/** Second step without the phone: the recovery code. */
+function WithoutPhone({ onBack }: { onBack: () => void }) {
+  const t = useT();
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<TKey | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await submitRecoveryInstead(code);
+    } catch (err) {
+      setError(errorKey(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="auth-page">
+      <div className="auth-top">
+        <LangSwitch />
+      </div>
+      <form className="tag-card" onSubmit={submit}>
+        <span className="tag-card-hole" aria-hidden />
+        <Brand />
+        <h1 className="auth-title">{t('npTitle')}</h1>
+        <p className="muted">{t('npBody')}</p>
+        <RecoveryCodeField value={code} onChange={setCode} />
+        <p className="muted">{t('npComputer')}</p>
+        {error && <Banner tone="danger">{t(error)}</Banner>}
+        <Button tone="primary" type="submit" busy={busy} className="btn-block" disabled={!code.trim()}>
+          {t('signIn')}
+        </Button>
+        <div className="auth-links">
+          <button type="button" className="link" onClick={onBack}>
+            {t('npBack')}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -185,6 +314,7 @@ export function OtpScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<TKey | null>(null);
   const [wait, setWait] = useState(30);
+  const [noPhone, setNoPhone] = useState(false);
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -216,6 +346,8 @@ export function OtpScreen() {
       setError(errorKey(err));
     }
   }
+
+  if (noPhone) return <WithoutPhone onBack={() => setNoPhone(false)} />;
 
   return (
     <div className="auth-page">
@@ -251,7 +383,10 @@ export function OtpScreen() {
           <button type="button" className="link" disabled={wait > 0} onClick={() => void resend()}>
             {wait > 0 ? t('otpResendIn', { n: wait }) : t('otpResend')}
           </button>
-          <button type="button" className="link" onClick={cancelOtp}>
+          <button type="button" className="link" onClick={() => setNoPhone(true)}>
+            {t('npLink')}
+          </button>
+          <button type="button" className="link" onClick={() => cancelOtp()}>
             {t('backToSignIn')}
           </button>
         </div>

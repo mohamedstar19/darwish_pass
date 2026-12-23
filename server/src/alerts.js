@@ -94,6 +94,12 @@ const TEXT = {
       notYou: 'إن لم تكن أنت، أخرِج هذا الجهاز الآن:',
       then: 'ثم غيّر كلمة المرور الرئيسية من الإعدادات، فمن دخل يعرفها.',
     },
+    code: {
+      head: '*درويش باس: تسجيل دخول بكود الاستعادة*',
+      what: (email) => `تم تسجيل الدخول إلى حسابك ${email} بكلمة المرور الرئيسية وكود الاستعادة، بدون كود واتساب.`,
+      notYou: 'إن لم تكن أنت، أخرِج هذا الجهاز الآن:',
+      then: 'ثم غيّر كلمة المرور الرئيسية وأنشئ كود استعادة جديدًا من الإعدادات، فمن دخل يعرف الاثنين.',
+    },
     recovery: {
       head: '*درويش باس: إعادة تعيين كلمة المرور الرئيسية*',
       what: (email) => `تم تعيين كلمة مرور رئيسية جديدة لحسابك ${email} برمز الاسترداد، وخرجت كل الأجهزة الأخرى.`,
@@ -118,6 +124,12 @@ const TEXT = {
       notYou: 'If this wasn’t you, sign this device out now:',
       then: 'Then change your master password in Settings: whoever signed in knows it.',
     },
+    code: {
+      head: '*Darwish Pass: sign-in with the recovery code*',
+      what: (email) => `Someone signed in to your account ${email} with the master password and the recovery code, without a WhatsApp code.`,
+      notYou: 'If this wasn’t you, sign this device out now:',
+      then: 'Then change your master password and make a new recovery code in Settings: whoever signed in knows both.',
+    },
     recovery: {
       head: '*Darwish Pass: master password reset*',
       what: (email) => `A new master password was set for ${email} with the recovery code, and every other device was signed out.`,
@@ -137,7 +149,7 @@ const TEXT = {
   },
 };
 
-/** The WhatsApp message. kind: login | recovery | password. */
+/** The WhatsApp message. kind: login | code | recovery | password. */
 export function alertMessage({ kind, lang, email, device, at, ip, country, link, timeZone }) {
   const T = TEXT[lang === 'en' ? 'en' : 'ar'];
   const k = T[kind] ?? T.login;

@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type CSSProperties } from 'react';
-import { CreditCard, Globe, Router, StickyNote, Wifi } from 'lucide-react';
+import { CreditCard, Globe, Router, Smartphone, StickyNote, Wifi } from 'lucide-react';
 import type { ItemData, ItemType } from '../types';
 import { displayHost } from '../lib/url';
 import { appOf, companyOf, type Company } from '../lib/companies';
@@ -8,6 +8,7 @@ export const TYPE_ICON: Record<ItemType, typeof Globe> = {
   login: Globe,
   device: Router,
   wifi: Wifi,
+  phone: Smartphone,
   note: StickyNote,
   card: CreditCard,
 };

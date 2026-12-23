@@ -39,7 +39,12 @@ export function findSameAccount(items: VaultItem[], draft: ItemData, selfId?: st
   });
 }
 
+/**
+ * The secret the security report judges. A phone's lock is left out: a PIN is short by nature,
+ * and it only opens the phone in your hand.
+ */
 export function secretOf(d: ItemData): string {
+  if (d.type === 'phone') return '';
   if (d.type === 'card') return d.pin ?? '';
   return d.password ?? '';
 }
@@ -169,18 +174,32 @@ export function securityReport(items: VaultItem[], now = Date.now()): SecurityRe
   return { weak, reused, old, unlabeled, defaults, insecure, due, cards, problems: problems.size, total: live.length, score };
 }
 
-/** Keep the previous password when it changes (newest first, max 15). */
+/** Keep the previous password (or phone pattern) when it changes (newest first, max 15). */
 export function withPasswordHistory(prev: ItemData | undefined, next: ItemData, now = Date.now()): ItemData {
-  if (!prev) return { ...next, passwordChangedAt: next.password ? now : undefined };
-  const oldSecret = prev.password ?? '';
-  const newSecret = next.password ?? '';
-  if (oldSecret === newSecret) {
+  if (!prev) return { ...next, passwordChangedAt: next.password || next.pattern ? now : undefined };
+  const password = prev.password ?? '';
+  const pattern = prev.pattern ?? '';
+  if (password === (next.password ?? '') && pattern === (next.pattern ?? '')) {
     return { ...next, passwordHistory: prev.passwordHistory, passwordChangedAt: prev.passwordChangedAt };
   }
-  const history = oldSecret
-    ? [{ password: oldSecret, changedAt: prev.passwordChangedAt ?? prev.updatedAt ?? now }, ...(prev.passwordHistory ?? [])]
-    : (prev.passwordHistory ?? []);
+  const history =
+    password || pattern
+      ? [{ password, ...(pattern ? { pattern } : {}), changedAt: prev.passwordChangedAt ?? prev.updatedAt ?? now }, ...(prev.passwordHistory ?? [])]
+      : (prev.passwordHistory ?? []);
   return { ...next, passwordHistory: history.slice(0, 15), passwordChangedAt: now };
+}
+
+/**
+ * How an entry is written into its encrypted record. App versions from before phone locks (Android
+ * 0.2.9 and older) stop working on a type they don't know, so a phone lock is written as a note that
+ * says what it is. They show it as a note and keep all of it.
+ */
+export function toStored(d: ItemData): ItemData & { lock?: 'phone' } {
+  return d.type === 'phone' ? { ...d, type: 'note', lock: 'phone' } : d;
+}
+export function fromStored(stored: ItemData & { lock?: 'phone' }): ItemData {
+  const { lock, ...d } = stored;
+  return lock === 'phone' ? { ...d, type: 'phone' } : d;
 }
 
 export function matchesSearch(d: ItemData, q: string): boolean {

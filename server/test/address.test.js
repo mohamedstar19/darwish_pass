@@ -93,6 +93,20 @@ test('nothing a stranger can open gives the secret address away', async (t) => {
   assert.equal(mine.json().user.vaultPath, `/${WORD}/`);
 });
 
+test('the recovery code tells its owner where the vault opens, and nobody else', async (t) => {
+  const get = start(t, WORD);
+  const me = account();
+  await get('/api/auth/register', me);
+  const ask = (payload) => get('/api/auth/recover/address', { method: 'POST', payload });
+  const { email, recoveryAuthKey } = me.payload;
+  for (const payload of [{ email }, { email, recoveryAuthKey: key() }, { email: 'nobody@example.test', recoveryAuthKey }, { recoveryAuthKey }]) {
+    const r = await ask(payload);
+    assert.ok(r.status === 401 || r.status === 400, String(r.status));
+    assert.ok(!(r.body + JSON.stringify(r.headers)).includes(WORD));
+  }
+  assert.deepEqual((await ask({ email: ` ${email.toUpperCase()}`, recoveryAuthKey })).json(), { vaultPath: `/${WORD}/` });
+});
+
 test('without one, the vault stays at /app/ and the site links to it', async (t) => {
   const get = start(t, '');
   assert.match((await get('/app/')).body, /<meta name="vault-path" content="\/app\/"/);

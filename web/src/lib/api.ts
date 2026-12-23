@@ -50,7 +50,7 @@ export interface OtpInfo {
 
 /** What a WhatsApp alert's "not you?" link shows. */
 export interface AlertInfo {
-  kind: 'login' | 'recovery' | 'password';
+  kind: 'login' | 'code' | 'recovery' | 'password';
   at: number;
   device: { ar: string; en: string };
   place: { ar: string; en: string };
@@ -192,6 +192,10 @@ export const api = {
     call<AuthResponse | OtpChallenge>('POST', '/api/auth/login', { email, authKey, trustToken: trustToken || undefined, lang, device: deviceName() }),
   loginOtp: (challenge: string, code: string, trust: boolean) =>
     call<AuthResponse>('POST', '/api/auth/login/otp', { challenge, code, trust, device: deviceName() }),
+  /** The recovery code in place of the WhatsApp code, when that phone is locked or lost. */
+  loginRecovery: (challenge: string, recoveryAuthKey: string) =>
+    call<AuthResponse>('POST', '/api/auth/login/recovery', { challenge, recoveryAuthKey, device: deviceName() }),
+  findVault: (email: string, recoveryAuthKey: string) => call<{ vaultPath: string }>('POST', '/api/auth/recover/address', { email, recoveryAuthKey }),
   resendOtp: (challenge: string, lang?: string) => call<{ expiresIn: number }>('POST', '/api/auth/otp/resend', { challenge, lang }),
   addPhone: (phone: string, lang?: string) =>
     call<{ challenge: string; phoneHint: string; expiresIn: number }>('POST', '/api/account/phone', { phone, lang }),

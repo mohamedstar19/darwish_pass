@@ -260,7 +260,8 @@ a {
   gap: 0.3rem;
   min-inline-size: 0;
 }
-.field > label {
+.field > label,
+.field-label {
   font-size: 0.85rem;
   font-weight: 500;
   color: var(--text-2);
@@ -2586,4 +2587,127 @@ a {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+/* ============ phone lock ============ */
+.pattern-pad {
+  position: relative;
+  inline-size: min(236px, 100%);
+  aspect-ratio: 1;
+  border-radius: var(--r-l);
+  background: var(--surface-2);
+  cursor: crosshair;
+  /* The finger draws; it must not scroll the form or select text. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pattern-pad .pattern-figure {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+}
+.pattern-pad button {
+  position: absolute;
+  inline-size: 27%;
+  block-size: 27%;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: inherit;
+}
+.pattern-pad button:nth-of-type(3n + 1) { left: 3.2%; }
+.pattern-pad button:nth-of-type(3n + 2) { left: 36.5%; }
+.pattern-pad button:nth-of-type(3n) { left: 69.8%; }
+.pattern-pad button:nth-of-type(-n + 3) { top: 3.2%; }
+.pattern-pad button:nth-of-type(n + 4):nth-of-type(-n + 6) { top: 36.5%; }
+.pattern-pad button:nth-of-type(n + 7) { top: 69.8%; }
+.pattern-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.2rem 0.8rem;
+}
+.pattern-figure {
+  display: block;
+  aspect-ratio: 1;
+}
+.pattern-line {
+  fill: none;
+  stroke: var(--brass-fill);
+  stroke-width: 9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pattern-dot {
+  fill: var(--text-2);
+}
+.pattern-hit circle {
+  fill: var(--surface);
+  stroke: var(--brass-fill);
+  stroke-width: 5;
+}
+.pattern-hit text {
+  fill: var(--text);
+  font: 700 25px var(--font);
+}
+.pattern-hit.first circle {
+  fill: var(--brass-fill);
+}
+.pattern-hit.first text {
+  fill: var(--on-brass);
+}
+.pattern-row {
+  align-items: flex-start;
+}
+.pattern-row .pattern-figure {
+  inline-size: min(220px, 100%);
+  margin-block: 0.4rem;
+}
+.pattern-read {
+  font-size: 0.85rem;
+}
+/* Shown: the line is drawn dot by dot, in the order the finger goes. */
+.pattern-figure.plays .pattern-line {
+  stroke-dasharray: 1;
+  animation: pattern-draw calc(var(--steps) * 0.22s) linear;
+}
+.pattern-figure.plays .pattern-hit {
+  animation: pattern-land 0.12s ease-out calc(var(--turn) * 0.22s) backwards;
+}
+@keyframes pattern-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes pattern-land {
+  from {
+    opacity: 0;
+  }
+}
+.detail-history .pattern-figure {
+  inline-size: 84px;
+}
+.locked-guide {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 1rem 1.1rem;
+  border-radius: var(--r-l);
+  background: var(--info-soft);
+}
+.locked-guide h3 {
+  font-size: 1rem;
+}
+.locked-guide ol {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0;
+  padding-inline-start: 1.3rem;
+}
+.locked-guide-keep {
+  font-weight: 600;
 }

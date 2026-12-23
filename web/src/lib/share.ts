@@ -19,6 +19,7 @@ export interface SharedEntry {
   protocol?: string;
   ssid?: string;
   security?: string;
+  pattern?: string;
   model?: string;
   cardholder?: string;
   cardNumber?: string;
@@ -42,6 +43,7 @@ export function shareSnapshot(d: ItemData, opts: { notes: boolean }): SharedEntr
     protocol: d.protocol,
     ssid: d.ssid,
     security: d.security,
+    pattern: d.pattern,
     model: d.model,
     cardholder: d.cardholder,
     cardNumber: d.cardNumber,

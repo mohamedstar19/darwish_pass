@@ -7,6 +7,7 @@ import { launchUrl } from '../lib/url';
 import { openSealed, parseShareHash, wifiQrText, type SharedEntry } from '../lib/share';
 import { Banner, Button, KeyTag } from '../components/ui';
 import { DetailRow } from '../components/secret';
+import { PatternRow } from '../components/PatternPad';
 import { QrCode } from '../components/QrCode';
 import { Brand, LangSwitch } from './Auth';
 import { viewsText } from './ShareDialog';
@@ -33,7 +34,8 @@ function SharedFields({ e }: { e: SharedEntry }) {
           <DetailRow key={i} label={t('website')} value={u} mono href={launchUrl(u)} />
         ))}
         <DetailRow label={t('username')} value={e.username ?? ''} mono />
-        <DetailRow label={t('password')} value={e.password ?? ''} secret />
+        <DetailRow label={t(e.type === 'phone' ? 'phonePin' : 'password')} value={e.password ?? ''} secret />
+        <PatternRow value={e.pattern} />
         {e.type === 'wifi' && <DetailRow label={t('wifiSecurity')} value={e.security ?? ''} />}
         <DetailRow label={t('model')} value={e.model ?? ''} />
         <DetailRow label={t('cardholder')} value={e.cardholder ?? ''} />

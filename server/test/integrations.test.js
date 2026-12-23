@@ -39,11 +39,12 @@ async function setup(t, { otp = true, licensor = true } = {}) {
 
 async function register(call, email = 'owner@example.test') {
   const authKey = key();
+  const recoveryAuthKey = key();
   const r = await call('POST', '/api/auth/register', {
-    email, name: 'T', kdf: kdf(), authKey, protectedKey: blob('vk'), recoveryAuthKey: key(), recoveryKey: blob('rk'),
+    email, name: 'T', kdf: kdf(), authKey, protectedKey: blob('vk'), recoveryAuthKey, recoveryKey: blob('rk'),
   });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  return { email, authKey, token: r.body.token };
+  return { email, authKey, recoveryAuthKey, token: r.body.token };
 }
 
 test('health reports which integrations are on', async (t) => {
@@ -106,6 +107,58 @@ async function confirmNumber(call, gw, acc) {
   assert.equal(done.body.otp.alerts, true, 'alerts are on by default');
   return done.body.trustToken;
 }
+
+test('locked phone: the recovery code stands in for the WhatsApp code, after the master password', async (t) => {
+  const { app, call, gw } = await setup(t);
+  const acc = await register(call);
+  await confirmNumber(call, gw, acc);
+  const other = await register(call, 'other@example.test');
+
+  // The recovery code alone, without a sign-in that passed the master password, opens nothing.
+  assert.equal((await call('POST', '/api/auth/login/recovery', { recoveryAuthKey: acc.recoveryAuthKey })).body.error, 'otp_expired');
+  const login = await call('POST', '/api/auth/login', { email: acc.email, authKey: acc.authKey });
+  const { challenge } = login.body;
+  assert.ok(challenge);
+  for (const wrong of [key(), other.recoveryAuthKey, undefined]) {
+    const r = await call('POST', '/api/auth/login/recovery', { challenge, recoveryAuthKey: wrong });
+    assert.equal(r.status, 401);
+    assert.equal(r.body.error, 'invalid_recovery');
+  }
+  // A wrong code doesn't end the sign-in; the right one works once.
+  const twice = await Promise.all([1, 2].map(() => call('POST', '/api/auth/login/recovery', { challenge, recoveryAuthKey: acc.recoveryAuthKey, trust: true, device: 'Chrome · Windows' })));
+  assert.deepEqual(twice.map((r) => r.status).sort(), [200, 400]);
+  const ok = twice.find((r) => r.status === 200);
+  assert.ok(ok.body.token && ok.body.protectedKey);
+  assert.equal(ok.body.trustToken, undefined, 'a borrowed device is never remembered');
+  assert.equal((await call('GET', '/api/sync', undefined, ok.body.token)).status, 200);
+  assert.equal((await call('GET', '/api/sync', undefined, acc.token)).status, 200, 'the other devices stay signed in');
+  assert.equal((await call('POST', '/api/auth/login/otp', { challenge, code: gw.state.lastCode })).body.error, 'otp_expired');
+
+  // The owner is told how it happened.
+  await app.alertsSettled();
+  assert.match(gw.state.messages.at(-1).text, /كود الاستعادة/);
+  const link = /\/r\/#([A-Za-z0-9_-]{43})/.exec(gw.state.messages.at(-1).text)[1];
+  assert.equal((await call('GET', `/api/alerts/${link}`)).body.kind, 'code');
+});
+
+test('locked phone: guessing the recovery code is stopped after 10 tries', async (t) => {
+  const { call, gw } = await setup(t);
+  const acc = await register(call);
+  await confirmNumber(call, gw, acc);
+  const { challenge } = (await call('POST', '/api/auth/login', { email: acc.email, authKey: acc.authKey })).body;
+  // The three places that take the code share one limit.
+  const tries = [];
+  for (let i = 0; i < 10; i++) {
+    const [url, body] = [
+      ['/api/auth/login/recovery', { challenge }],
+      ['/api/auth/recover/address', { email: acc.email }],
+      ['/api/auth/recover/start', { email: acc.email }],
+    ][i % 3];
+    tries.push((await call('POST', url, { ...body, recoveryAuthKey: key() })).status);
+  }
+  assert.deepEqual([...new Set(tries)], [401]);
+  assert.equal((await call('POST', '/api/auth/login/recovery', { challenge, recoveryAuthKey: acc.recoveryAuthKey })).status, 429);
+});
 
 test('WhatsApp alert at every sign-in, with a link that signs that device out', async (t) => {
   const { app, call, gw } = await setup(t);

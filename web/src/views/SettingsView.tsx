@@ -382,6 +382,14 @@ function Folders() {
   );
 }
 
+/** Asks for the master password, makes a new recovery code and shows it to be kept. */
+export function NewRecoveryCode({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const [code, setCode] = useState<string | null>(null);
+  if (code) return <RecoveryKit code={code} onDone={onClose} />;
+  return <PasswordPrompt title={t('newRecovery')} body={t('newRecoveryBody')} action={t('newRecovery')} onClose={onClose} onSubmit={async (pw) => setCode(await rotateRecoveryCode(pw))} />;
+}
+
 export function SettingsView() {
   const t = useT();
   const prefs = usePrefs();
@@ -394,7 +402,6 @@ export function SettingsView() {
     | null
     | { kind: 'master' }
     | { kind: 'recovery' }
-    | { kind: 'recoveryCode'; code: string }
     | { kind: 'delete' }
     | { kind: 'import'; preview: ImportPreview }
     | { kind: 'backup'; mode: 'export' | 'restore'; file?: BackupFile }
@@ -558,16 +565,7 @@ export function SettingsView() {
       <p className="muted about">{t('about')}</p>
 
       {modal?.kind === 'master' && <ChangeMasterModal onClose={close} />}
-      {modal?.kind === 'recovery' && (
-        <PasswordPrompt
-          title={t('newRecovery')}
-          body={t('newRecoveryBody')}
-          action={t('newRecovery')}
-          onClose={close}
-          onSubmit={async (pw) => setModal({ kind: 'recoveryCode', code: await rotateRecoveryCode(pw) })}
-        />
-      )}
-      {modal?.kind === 'recoveryCode' && <RecoveryKit code={modal.code} onDone={close} />}
+      {modal?.kind === 'recovery' && <NewRecoveryCode onClose={close} />}
       {modal?.kind === 'delete' && (
         <PasswordPrompt title={t('deleteAccount')} body={t('deleteAccountBody')} action={t('deleteAccount')} danger onClose={close} onSubmit={deleteAccount} />
       )}

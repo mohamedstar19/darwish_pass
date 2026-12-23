@@ -488,27 +488,46 @@ export function buildApp(config) {
     return { expiresIn: sent.expiresIn };
   });
 
-  // Recovery step 1: prove the recovery code, receive the vault key wrapped with it.
-  app.post('/api/auth/recover/start', async (req) => {
-    const b = req.body || {};
-    const email = normalizeEmail(b.email);
+  /** The account whose recovery code this is. Every use of the code counts against one limit. */
+  async function checkRecovery(req, email) {
     limit(req, 'recover', 10, 60 * 60 * 1000, email);
     const user = q.userByEmail.get(email);
-    if (!user || !(await verifySecret(b.recoveryAuthKey, user.recovery_hash))) {
+    if (!user || !(await verifySecret(req.body?.recoveryAuthKey, user.recovery_hash))) {
       throw new HttpError(401, 'invalid_recovery');
     }
+    return user;
+  }
+
+  // The phone that gets the WhatsApp code can be the very phone that is locked or lost. The master
+  // password was already right (that is what the challenge proves), and the recovery code stands in
+  // for the WhatsApp code. The device is not remembered: it may be somebody else's.
+  app.post('/api/auth/login/recovery', async (req) => {
+    const b = req.body || {};
+    const c = challengeFor(b.challenge, 'login');
+    const user = await checkRecovery(req, q.userById.get(c.userId)?.email ?? '');
+    // Used once, also when the same challenge comes twice at the same moment.
+    if (!challenges.delete(b.challenge)) throw new HttpError(400, 'otp_expired');
+    const token = createSession(req, user.id, 'code');
+    return { token, user: publicUser(user), kdf: JSON.parse(user.kdf), protectedKey: user.protected_key };
+  });
+
+  // Where the vault opens, for someone who kept the recovery code but not the link (it was on the
+  // locked phone). The code proves the account, so strangers still can't learn the address.
+  app.post('/api/auth/recover/address', async (req) => {
+    await checkRecovery(req, normalizeEmail(req.body?.email));
+    return { vaultPath: config.vaultPath };
+  });
+
+  // Recovery step 1: prove the recovery code, receive the vault key wrapped with it.
+  app.post('/api/auth/recover/start', async (req) => {
+    const user = await checkRecovery(req, normalizeEmail(req.body?.email));
     return { recoveryKey: user.recovery_key };
   });
 
   // Recovery step 2: set a new master password (vault key is re-wrapped on the client).
   app.post('/api/auth/recover/finish', async (req) => {
     const b = req.body || {};
-    const email = normalizeEmail(b.email);
-    limit(req, 'recover', 10, 60 * 60 * 1000, email);
-    const user = q.userByEmail.get(email);
-    if (!user || !(await verifySecret(b.recoveryAuthKey, user.recovery_hash))) {
-      throw new HttpError(401, 'invalid_recovery');
-    }
+    const user = await checkRecovery(req, normalizeEmail(b.email));
     const kdf = validateKdf(b.kdf);
     const protectedKey = cipherText(b.protectedKey, 'protected_key');
     const authHash = await hashSecret(b.authKey);

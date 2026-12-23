@@ -1,4 +1,5 @@
-import type { ItemData, VaultFolder, VaultItem } from '../types';
+import { ITEM_TYPES, type ItemData, type VaultFolder, type VaultItem } from '../types';
+import { patternFromText, patternText } from './pattern';
 import { deviceAddress, deviceFields, displayHost, placeKey } from './url';
 import { itemPlaces, normUser } from './vault-logic';
 
@@ -145,7 +146,7 @@ export function buildImport(text: string, existing: VaultItem[], now = Date.now(
     const t = get(idx.type) as ItemData['type'];
     const isNote = (idx.bwType >= 0 && get(idx.bwType) === 'note') || (!url && !username && !password && !!notes);
     const host = displayHost(url);
-    const explicit = ['login', 'device', 'wifi', 'note', 'card'].includes(t);
+    const explicit = ITEM_TYPES.includes(t);
     // Other managers keep routers as website logins; an IP or local address means a device.
     const device = !explicit && !isNote ? deviceAddress(url) : null;
     const type: ItemData['type'] = explicit ? t : isNote ? 'note' : device ? 'device' : 'login';
@@ -162,6 +163,10 @@ export function buildImport(text: string, existing: VaultItem[], now = Date.now(
       updatedAt: now,
       passwordChangedAt: password ? now : undefined,
     };
+    if (type === 'phone') {
+      const p = patternFromText(notes);
+      Object.assign(data, { pattern: p.pattern, notes: p.notes || undefined });
+    }
     if (type === 'device') {
       const a = device ?? deviceFields(url);
       if (a) Object.assign(data, a);
@@ -189,7 +194,9 @@ export function exportCsv(items: VaultItem[], folders: VaultFolder[]): string {
         ? `SSID: ${d.ssid ?? ''}${d.security ? ` (${d.security})` : ''}`
         : d.type === 'card'
           ? `Card: ${d.cardholder ?? ''} ${d.cardNumber ?? ''} exp ${d.expiry ?? ''} cvv ${d.cvv ?? ''}`
-          : '';
+          : d.type === 'phone' && d.pattern
+            ? patternText(d.pattern)
+            : '';
     const notes = [d.notes ?? '', extra, ...(d.urls ?? []).slice(1)].filter(Boolean).join('\n');
     rows.push([d.title, url, d.username ?? '', pw, notes, d.totp ?? '', folderName.get(d.folderId ?? '') ?? '', d.label ?? '', d.type]);
   }

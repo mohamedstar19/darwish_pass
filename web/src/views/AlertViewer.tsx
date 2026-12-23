@@ -66,7 +66,7 @@ export function AlertViewer() {
         {state.kind === 'checking' && <p className="muted">{t('svChecking')}</p>}
         {info && (
           <>
-            <h1 className="share-heading">{t(info.kind === 'recovery' ? 'raTitleRecovery' : info.kind === 'password' ? 'raTitlePassword' : 'raTitle')}</h1>
+            <h1 className="share-heading">{t(info.kind === 'recovery' ? 'raTitleRecovery' : info.kind === 'code' ? 'raTitleCode' : info.kind === 'password' ? 'raTitlePassword' : 'raTitle')}</h1>
             <dl className="alert-facts">
               <dt>{t('raDevice')}</dt>
               <dd>{info.device[lang]}</dd>
