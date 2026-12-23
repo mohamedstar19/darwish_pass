@@ -13,6 +13,8 @@ export interface EntrySummary {
 }
 
 export interface Status {
+  /** The user agreed to what the extension does with their data. Until then it handles no login. */
+  agreed: boolean;
   configured: boolean;
   unlocked: boolean;
   serverUrl: string;
@@ -50,6 +52,7 @@ export interface Credentials {
 
 export type Msg =
   | { type: 'status' }
+  | { type: 'agree' }
   | { type: 'login'; serverUrl: string; email: string; password: string }
   | { type: 'loginOtp'; serverUrl: string; email: string; password: string; challenge: string; code: string; trust: boolean }
   | { type: 'resendOtp'; serverUrl: string; challenge: string }
@@ -177,6 +180,16 @@ const en = {
   protectedHint: 'This entry is protected. Click the Darwish Pass icon in the toolbar to fill it.',
   errMaster: 'That master password is wrong.',
   confirm: 'Continue',
+  agreeTitle: 'Before you start',
+  agreeLead: 'To fill in and save passwords, Darwish Pass uses this data:',
+  agreeForms: 'Login forms on the pages you open: the page’s address, the username and the password. A login is saved only when you choose Save.',
+  agreeVault: 'What you save is encrypted on this device, then stored on {server}. The server can’t read it.',
+  agreeAccount: 'Your email, device type and IP address: to sign you in, list your devices and warn you about new sign-ins.',
+  agreeNever: 'It keeps no browsing history, and your data is never sold or used for ads.',
+  agree: 'Agree and continue',
+  privacy: 'Privacy policy',
+  noAccount: 'No account yet?',
+  createAccount: 'Create your vault',
 };
 type Dict = typeof en;
 const ar: Dict = {
@@ -262,6 +275,16 @@ const ar: Dict = {
   protectedHint: 'هذا العنصر محمي. اضغط أيقونة درويش باس في شريط المتصفح لملئه.',
   errMaster: 'كلمة المرور الرئيسية غير صحيحة.',
   confirm: 'متابعة',
+  agreeTitle: 'قبل أن تبدأ',
+  agreeLead: 'ليملأ درويش باس كلمات المرور ويحفظها، يستخدم هذه البيانات:',
+  agreeForms: 'نماذج تسجيل الدخول في الصفحات التي تفتحها: عنوان الصفحة واسم المستخدم وكلمة المرور. لا يُحفظ أي حساب إلا إذا اخترت «حفظ».',
+  agreeVault: 'ما تحفظه يُشفَّر على هذا الجهاز، ثم يُخزَّن على {server}. الخادم لا يستطيع قراءته.',
+  agreeAccount: 'بريدك الإلكتروني ونوع جهازك وعنوان IP: لتسجيل دخولك وعرض أجهزتك وتنبيهك عند أي دخول جديد.',
+  agreeNever: 'لا يحتفظ بسجل التصفح، ولا تُباع بياناتك ولا تُستخدم في الإعلانات.',
+  agree: 'أوافق، متابعة',
+  privacy: 'سياسة الخصوصية',
+  noAccount: 'ليس لديك حساب؟',
+  createAccount: 'أنشئ خزنتك',
 };
 
 export function tr(lang: Lang, key: keyof Dict, vars?: Record<string, string>): string {

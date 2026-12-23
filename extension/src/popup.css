@@ -30,6 +30,11 @@ button.small { font-size: 12px; padding: 3px 8px; }
 .who span { color: var(--text-2); font-size: 13px; }
 .foot { display: flex; justify-content: space-between; align-items: center; padding-top: 4px; }
 .foot a { color: var(--brass); font-size: 13px; }
+h1 { margin: 4px 0 0; font-size: 17px; line-height: 1.4; }
+.lead { margin: 0; font-size: 13px; color: var(--text-2); }
+.agree { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.agree li { padding: 8px 10px; border-radius: 8px; background: var(--surface); font-size: 13px; }
+.note a { color: var(--brass); }
 h3 { margin: 4px 0 0; font-size: 12px; font-weight: 500; color: var(--text-2); }
 .entries { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow: auto; }
 .entries li { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; background: var(--surface); }
@@ -56,7 +61,7 @@ button.icon.done { background: #22603a; }
 /* WhatsApp code step */
 input.otp { font-size: 20px; letter-spacing: 0.3em; text-align: center; font-variant-numeric: tabular-nums; }
 label.check { flex-direction: row; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text); cursor: pointer; }
-label.check input { accent-color: var(--brass, #d9a441); margin: 0; }
+label.check input { width: auto; accent-color: var(--brass, #d9a441); margin: 0; }
 .note { margin: 6px 0 0; font-size: 12.5px; color: var(--text-2); }
 .note:empty { display: none; }
 
@@ -94,3 +99,5 @@ button.add { align-self: flex-start; font-size: 13px; }
 .ask small { color: var(--text-2); font-size: 12px; }
 .ask-row { display: flex; gap: 6px; }
 .ask-row input { flex: 1; min-width: 0; }
+/* Usernames and addresses run left to right, but sit under their title in Arabic too. */
+[dir=rtl] .entry-text small, [dir=rtl] .save .sub { text-align: right; }

@@ -19,17 +19,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 });
 
-// Language switch for the landing page (Arabic first). Both languages are already in the HTML.
+// Language switch for the public pages (Arabic first). Both languages are already in the HTML.
 (() => {
-  const meta = {
-    ar: { title: 'درويش باس — كل كلمات مرورك، كل واحدة في مكانها', dir: 'rtl' },
-    en: { title: 'Darwish Pass — all your passwords, each in its own place', dir: 'ltr' },
-  };
+  const titles = document.querySelector('title').dataset;
   const apply = (lang) => {
-    const m = meta[lang] ? lang : 'ar';
+    const m = lang === 'en' ? 'en' : 'ar';
     document.documentElement.lang = m;
-    document.documentElement.dir = meta[m].dir;
-    document.title = meta[m].title;
+    document.documentElement.dir = m === 'ar' ? 'rtl' : 'ltr';
+    document.title = titles[m];
   };
   const fromUrl = new URLSearchParams(location.search).get('lang');
   let saved = null;

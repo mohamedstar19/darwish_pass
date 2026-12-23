@@ -27,5 +27,8 @@ web/dist-app/
 mobile/android/keystore.properties
 mobile/out/
 
+# Chrome Web Store package
+extension/out/
+
 # Local tool settings
 .claude/

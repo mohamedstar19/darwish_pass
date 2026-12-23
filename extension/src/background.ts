@@ -25,6 +25,8 @@ import type { ItemData, RawRecord, VaultItem } from '../../web/src/types';
 import type { Credentials, EntrySummary, Lang, Msg, OtpNeeded, PendingSave, Status } from './shared';
 
 interface Persisted {
+  /** Agreed, in the popup, to what the extension does with their data. */
+  agreed?: boolean;
   serverUrl?: string;
   email?: string;
   token?: string;
@@ -101,6 +103,9 @@ const isLocalHost = (host: string) => IPV4.test(host) || !host.includes('.') || 
 async function prefs(): Promise<Persisted> {
   return (await chrome.storage.local.get(null)) as Persisted;
 }
+
+/** Signed in before the question existed: these people set the extension up themselves, so it isn't asked again. */
+const hasAgreed = (p: Persisted) => !!(p.agreed || p.protectedKey);
 
 async function configureApi() {
   const p = await prefs();
@@ -216,14 +221,18 @@ if (BUILT_FOR && chrome.webRequest) {
   }, filter);
 }
 
-/** The code the popup turns into a message. */
-async function errorCode(err: unknown): Promise<string> {
+/** The code the popup turns into a message. `started`: when the request that failed began. */
+async function errorCode(err: unknown, started: number): Promise<string> {
   if (!(err instanceof ApiError)) return err instanceof Error ? err.message : 'error';
   if (err.status >= 500 && err.code === 'error') return 'server_down';
   if (err.status > 0) return err.code === 'error' ? `http_${err.status}` : err.code;
   if (navigator.onLine === false) return 'offline_device';
   await new Promise((r) => setTimeout(r, 100)); // Chrome reports the reason just after fetch gives up
-  if (Date.now() - stopped.at > 2000) return 'offline';
+  if (Date.now() - stopped.at > 2000) {
+    // No reason known (the Chrome Web Store build goes without webRequest). Only an address that never
+    // answers takes this long to fail.
+    return Date.now() - started > 15_000 ? 'offline|TIMED_OUT|' : 'offline';
+  }
   let { reason } = stopped;
   if (reason === 'ERR_FAILED') {
     // An answer came, but not one from our server that we may read: an antivirus or a firewall
@@ -464,7 +473,7 @@ async function handle(msg: Msg, sender: chrome.runtime.MessageSender): Promise<u
     case 'status': {
       const p = await prefs();
       const lang: Lang = p.lang ?? (navigator.language?.startsWith('ar') ? 'ar' : 'en');
-      return { configured: !!p.protectedKey, unlocked, serverUrl: p.serverUrl ?? '', vaultUrl: `${p.serverUrl ?? ''}${p.vaultPath ?? '/app/'}`, email: p.email ?? '', lang } satisfies Status;
+      return { agreed: hasAgreed(p), configured: !!p.protectedKey, unlocked, serverUrl: p.serverUrl ?? '', vaultUrl: `${p.serverUrl ?? ''}${p.vaultPath ?? '/app/'}`, email: p.email ?? '', lang } satisfies Status;
     }
     case 'pendingSave': {
       // A page asks only for its own tab, from its top frame; the popup names the active tab.
@@ -480,7 +489,7 @@ async function handle(msg: Msg, sender: chrome.runtime.MessageSender): Promise<u
       return pendingInfo(p, 'open');
     }
     case 'capture': {
-      if (!msg.password || tabId < 0) return null;
+      if (!msg.password || tabId < 0 || !hasAgreed(await prefs())) return null;
       // Never the master password, and never where the user said "Don't ask again".
       if ((await isOwnServer(msg.url)) || (await neverSaveOn(siteOf(msg.url)))) return null;
       // Locked or signed out: keep the login anyway and offer it once the vault is open.
@@ -559,7 +568,13 @@ async function handle(msg: Msg, sender: chrome.runtime.MessageSender): Promise<u
   if (!page) return null; // everything below is for the extension's own pages only
 
   switch (msg.type) {
+    case 'agree':
+      await chrome.storage.local.set({ agreed: true });
+      // Pages already open start offering to save from now on.
+      for (const tab of await chrome.tabs.query({})) if (tab.id != null) chrome.tabs.sendMessage(tab.id, { type: 'agreed' }).catch(() => undefined);
+      return true;
     case 'login':
+      if (!hasAgreed(await prefs())) throw new Error('agree_first');
       return login(msg.serverUrl, msg.email, msg.password);
     case 'loginOtp':
       return loginOtp(msg);
@@ -621,9 +636,10 @@ async function handle(msg: Msg, sender: chrome.runtime.MessageSender): Promise<u
 }
 
 chrome.runtime.onMessage.addListener((msg: Msg, sender, sendResponse) => {
+  const started = Date.now();
   handle(msg, sender).then(
     (result) => sendResponse({ ok: true, result }),
-    async (err: unknown) => sendResponse({ ok: false, error: await errorCode(err) }),
+    async (err: unknown) => sendResponse({ ok: false, error: await errorCode(err, started) }),
   );
   return true;
 });

@@ -112,6 +112,11 @@ try {
   const page = cdp(target.webSocketDebuggerUrl);
   await page.send('Runtime.enable');
   await sleep(1000);
+  // First screen: what the extension does with the user's data. Nothing works before they agree.
+  const early = await page.send('Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `chrome.runtime.sendMessage({ type: 'login', serverUrl: ${JSON.stringify(server)}, email: 'nobody@example.test', password: 'x' })` });
+  console.log('before agreeing:', JSON.stringify(early.result?.result?.value));
+  await page.send('Runtime.evaluate', { returnByValue: true, expression: `document.querySelector('button.primary').click()` });
+  await sleep(500);
   const t0 = Date.now();
   const r = await page.send('Runtime.evaluate', {
     awaitPromise: true,

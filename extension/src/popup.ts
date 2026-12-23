@@ -117,7 +117,7 @@ function form(fields: HTMLInputElement[], submitText: string, onSubmit: (vals: s
       err.textContent = errorText(code);
       // The exact reason, so a screenshot is enough to find the cause.
       const [, reason, path] = code.split('|');
-      if (reason) err.append(h('small', { class: 'err-code', dir: 'ltr' }, `${reason} (${path})`));
+      if (reason) err.append(h('small', { class: 'err-code', dir: 'ltr' }, path ? `${reason} (${path})` : reason));
       if (reason && isTimeout(reason)) err.append(dnsLink());
       else if (opensServer(code)) err.append(h('a', { href: serverUrl(), target: '_blank', rel: 'noopener' }, t('openServer', serverName())));
       btn.disabled = false;
@@ -133,6 +133,27 @@ function input(label: string, props: Record<string, unknown>) {
   return el;
 }
 
+/** Asked once, before anything else: what the extension reads, and where it goes. */
+function agreeView() {
+  const ok = h('button', { class: 'primary', type: 'button' }, t('agree'));
+  ok.addEventListener('click', async () => {
+    await send({ type: 'agree' });
+    await start();
+  });
+  const later = h('button', { class: 'ghost small', type: 'button' }, t('notNow'));
+  later.addEventListener('click', () => window.close());
+  render(
+    header(),
+    h('h1', {}, t('agreeTitle')),
+    h('p', { class: 'lead' }, t('agreeLead')),
+    h('ul', { class: 'agree' }, h('li', {}, t('agreeForms')), h('li', {}, t('agreeVault', serverName())), h('li', {}, t('agreeAccount'))),
+    h('p', { class: 'lead' }, t('agreeNever')),
+    ok,
+    h('div', { class: 'foot' }, h('a', { href: `${SERVER_URL}/privacy?lang=${lang}`, target: '_blank', rel: 'noopener' }, t('privacy')), later),
+  );
+  ok.focus();
+}
+
 async function signInView() {
   const { pending } = await activeTab();
   const email = input(t('email'), { type: 'email', value: status.email, required: true, dir: 'ltr', autocomplete: 'username' });
@@ -145,6 +166,7 @@ async function signInView() {
       if (isOtpNeeded(r)) return otpView(SERVER_URL, e, p, r);
       await start();
     }),
+    h('p', { class: 'note' }, t('noAccount'), ' ', h('a', { href: `${SERVER_URL}/join/`, target: '_blank', rel: 'noopener' }, t('createAccount'))),
   );
   (status.email ? pw : email).focus();
 }
@@ -439,7 +461,8 @@ async function addForm(tabId: number, url: string, close: () => void) {
 async function start() {
   status = await send<Status>({ type: 'status' });
   lang = status.lang;
-  if (!status.configured) await signInView();
+  if (!status.agreed) agreeView();
+  else if (!status.configured) await signInView();
   else if (!status.unlocked) await unlockView();
   else await vaultView();
 }

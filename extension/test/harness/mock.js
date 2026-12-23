@@ -18,7 +18,7 @@
   const strip = ({ password, ...rest }) => rest;
   const answer = (msg) => {
     switch (msg.type) {
-      case 'status': return { configured: state !== 'signin', unlocked: state === 'unlocked', serverUrl: state === 'signin' ? '' : 'https://pass.example.test', vaultUrl: 'https://pass.example.test/app/', email: 'me@example.test', lang };
+      case 'status': return { agreed: state !== 'new', configured: state !== 'new' && state !== 'signin', unlocked: state === 'unlocked', serverUrl: state === 'signin' ? '' : 'https://pass.example.test', vaultUrl: 'https://pass.example.test/app/', email: 'me@example.test', lang };
       case 'setLang': lang = msg.lang; return true;
       case 'login': case 'unlock': state = 'unlocked'; return true;
       case 'lock': state = 'locked'; return true;

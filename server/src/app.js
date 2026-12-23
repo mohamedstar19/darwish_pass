@@ -908,6 +908,12 @@ export function buildApp(config) {
     return reply.status(404).send({ error: 'not_found' });
   });
 
+  const privacyHtml = hasSite && existsSync(path.join(config.siteDir, 'privacy.html')) ? versionedPage(config.siteDir, 'privacy.html') : null;
+  if (privacyHtml) {
+    app.get('/privacy', (req, reply) => reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(privacyHtml));
+    app.get('/privacy/', (req, reply) => reply.redirect('/privacy'));
+  }
+
   // Unknown API routes get JSON 404; addresses under the vault's open the vault; anything else goes home.
   app.setNotFoundHandler((req, reply) => {
     const url = req.url.split('?')[0];
@@ -952,13 +958,13 @@ export function publishedDownloads(siteDir) {
 }
 
 /**
- * The landing page with a fingerprint on each file it links to (site.css?v=…). Cloudflare tells
+ * A page of the public site (the landing page) with a fingerprint on each file it links to (site.css?v=…). Cloudflare tells
  * browsers to keep CSS, JS and downloads for hours whatever the server says, so a page update
  * could show with the old stylesheet. A new fingerprint is a new address, so it is fetched fresh.
  * Fonts are left alone: the preload link must match the stylesheet's own font address.
  */
-export function versionedPage(siteDir) {
-  let html = readFileSync(path.join(siteDir, 'index.html'), 'utf8');
+export function versionedPage(siteDir, page = 'index.html') {
+  let html = readFileSync(path.join(siteDir, page), 'utf8');
   // Each download: its versioned file, with the version next to its button.
   for (const d of publishedDownloads(siteDir)) {
     html = html

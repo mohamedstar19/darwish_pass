@@ -45,6 +45,7 @@ globalThis.chrome = {
   tabs: {
     onRemoved: { addListener() {} },
     get: async (id) => tabs[id],
+    query: async () => [{ id: 21 }],
     sendMessage: async (tabId, msg) => sent.push({ tabId, msg }),
   },
 };
@@ -131,6 +132,51 @@ async function flakyFront(fault) {
 }
 const signInAt = (serverUrl) => call({ type: 'login', serverUrl, email: 'nobody@example.test', password: 'Not-a-real-password-1' }, popup);
 const page502 = (res, status) => (res.writeHead(status, { 'content-type': 'text/html' }).end('<h1>Cloudflare</h1>'), true);
+
+test('nothing is read or sent before the user agrees in the popup', async () => {
+  const shop = page(20, 'https://shop.example.net/login');
+  assert.equal((await call({ type: 'status' }, popup)).agreed, false);
+  assert.equal(await call({ type: 'capture', url: shop.url, username: 'x', password: 'Before#1' }, shop), null);
+  assert.equal(await call({ type: 'pendingSave' }, shop), null);
+  await assert.rejects(signInAt(baseUrl), /agree_first/);
+  assert.equal(await call({ type: 'agree' }, shop), null, 'a page can’t agree for the user');
+  assert.equal((await call({ type: 'status' }, shop)).agreed, false);
+
+  sent.length = 0;
+  await call({ type: 'agree' }, popup);
+  assert.equal((await call({ type: 'status' }, popup)).agreed, true);
+  assert.deepEqual(sent, [{ tabId: 21, msg: { type: 'agreed' } }], 'open pages are told');
+  assert.equal(await call({ type: 'capture', url: shop.url, username: 'x', password: 'After#1' }, shop), true);
+  await call({ type: 'dismissSave' }, shop);
+});
+
+test('people who were already signed in are not asked to agree again', async () => {
+  await chrome.storage.local.remove('agreed');
+  await chrome.storage.local.set({ protectedKey: 'x' });
+  assert.equal((await call({ type: 'status' }, popup)).agreed, true);
+  await chrome.storage.local.remove('protectedKey');
+  await chrome.storage.local.set({ agreed: true });
+});
+
+test('the store package: manifest at the top, both languages, the store’s limits, no spare permission', async () => {
+  const { readFileSync, existsSync } = await import('node:fs');
+  const src = (f) => JSON.parse(readFileSync(path.join(here, '../src', f), 'utf8'));
+  const m = src('manifest.json');
+  assert.deepEqual(m.permissions, ['storage', 'alarms', 'webRequest'], 'each one needs a reason in extension/store/listing.md');
+  assert.equal(m.version, JSON.parse(readFileSync(path.join(here, '../package.json'), 'utf8')).version);
+  for (const lang of ['en', 'ar']) {
+    const t = src(`_locales/${lang}/messages.json`);
+    assert.ok(t.name.message.length <= 75 && t.description.message.length <= 132, lang);
+    for (const [, key] of JSON.stringify(m).matchAll(/__MSG_(\w+)__/g)) assert.ok(t[key]?.message, `${lang}: ${key}`);
+  }
+  for (const [size, file] of Object.entries(m.icons)) {
+    const png = readFileSync(path.join(here, '../src', file));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [Number(size), Number(size)], file);
+  }
+  const { filesIn, zip } = await import('../zip.mjs');
+  assert.deepEqual(zip(filesIn(path.join(here, '../src/_locales'))), zip(filesIn(path.join(here, '../src/_locales'))));
+  assert.ok(existsSync(path.join(here, '../store/listing.md')));
+});
 
 test('the popup has a message, in both languages, for every reason Chrome can give', async () => {
   const { readFileSync } = await import('node:fs');

@@ -1,0 +1,11 @@
+{
+  "name": {
+    "message": "Darwish Pass: Password Manager"
+  },
+  "shortName": {
+    "message": "Darwish Pass"
+  },
+  "description": {
+    "message": "Fill, save and create passwords from your encrypted Darwish Pass vault. Logins that share a username stay separate."
+  }
+}

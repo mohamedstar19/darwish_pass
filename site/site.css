@@ -171,6 +171,17 @@ html[dir=rtl] .chip { border-radius: 9px 4px 4px 9px; }
 .way .way-note { flex: 0; font-size: 0.85rem; }
 .addr { font-size: 0.86em; background: var(--paper-2); padding: 0.05em 0.35em; border-radius: 4px; white-space: nowrap; }
 
+/* ---------- privacy policy ---------- */
+.doc { max-width: 44rem; padding-block: clamp(2.5rem, 6vw, 4.5rem); }
+.doc h1 { font-size: clamp(2rem, 4.5vw, 2.9rem); line-height: 1.25; margin: 0 0 0.4rem; }
+.doc h2 { font-size: 1.3rem; line-height: 1.4; margin: 2.4rem 0 0.6rem; }
+.doc p, .doc ul { margin: 0 0 0.8rem; }
+.doc ul { padding-inline-start: 1.2rem; display: grid; gap: 0.7rem; }
+.doc li::marker { color: #b07c1f; }
+.doc-date { color: var(--ink-2); }
+.doc a { text-underline-offset: 3px; }
+.doc-lang { margin-inline-start: auto; }
+
 .foot { background: var(--night); color: var(--on-night-2); font-size: 0.92rem; }
 .foot-row { display: flex; justify-content: space-between; gap: 1rem; padding-block: 1.4rem; }
 .foot p { margin: 0; }

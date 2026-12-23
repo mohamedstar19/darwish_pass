@@ -114,6 +114,12 @@ The API accepts the app's origin (`https://localhost`) through `APP_ORIGINS` (de
 4. Click the Darwish Pass icon and sign in with your email and master password. The server address is built in: `https://pass.darwish-tech.com`, or `DP_SERVER=https://… npm run build -w extension` for another server.
 5. Sign in to a website. The extension asks whether to save the password, also while the vault is locked or before you have signed in to the extension (it waits five minutes for you to unlock). It can't tell a sign-in on some sites: there, use **Add a login for this site** in the extension's window.
 
+### Chrome Web Store
+
+`npm run build -w extension` also writes the store's package, `extension/out/darwish-pass-chrome-web-store-<version>.zip`: the same code without the `webRequest` permission, which only names the reason when the server can't be reached. `extension/store/` holds the screenshots, the promo tiles and `listing.md` (in Arabic), with every text the store asks for and the steps to publish. The privacy policy the store links to is `site/privacy.html`, served at `/privacy`; change it whenever the extension handles new data.
+
+On its first screen the extension says what it reads and where that goes. Until the user agrees, it reads no login and doesn't sign in.
+
 ## Deploy on your own server
 
 It runs under PM2 on a Linux server, published through a Cloudflare Tunnel (or any reverse proxy that handles HTTPS).

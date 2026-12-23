@@ -41,6 +41,20 @@ const account = () => ({
   },
 });
 
+test('the privacy policy opens for everybody, in both languages, without the vault’s address', async (t) => {
+  const siteDir = path.join(import.meta.dirname, '../../site');
+  const app = buildApp(loadConfig({ dbFile: ':memory:', secret: 'test-secret', logger: false, webDist: '', siteDir, vaultPath: WORD }));
+  t.after(() => app.close());
+  const r = await app.inject('/privacy');
+  assert.equal(r.statusCode, 200);
+  assert.match(r.headers['content-type'], /text\/html/);
+  for (const s of ['سياسة الخصوصية', 'Limited Use', 'info@darwish-tech.com']) assert.ok(r.body.includes(s), s);
+  assert.match(r.body, /site\.css\?v=[0-9a-f]{10}/);
+  assert.ok(!r.body.includes(WORD));
+  assert.equal((await app.inject('/privacy/')).headers.location, '/privacy');
+  assert.match((await app.inject('/')).body, /href="\/privacy"/);
+});
+
 test('with a secret address, the vault opens there and nowhere else', async (t) => {
   const get = start(t, WORD);
   const vault = await get(`/${WORD}/`);

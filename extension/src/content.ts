@@ -21,7 +21,8 @@ const STYLE = `
 .entry:hover, .entry:focus-visible { background: #1f4652; outline: none; }
 .entry .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .entry b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.entry small { color: #9db6be; font-family: 'JetBrains Mono', ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: start; }
+.entry small { color: #9db6be; font-family: 'JetBrains Mono', ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; text-align: left; }
+[dir=rtl] .entry small, [dir=rtl].bar .sub { text-align: right; }
 .msg { padding: 10px 8px; color: #9db6be; }
 .panel .actions { padding: 0 8px 8px; }
 .dp-tag { --tag-bg: #f6d5cf; --tag-ink: #8e2a20; display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px 1px 5px; flex: none;
@@ -33,7 +34,7 @@ const STYLE = `
   background: #14303a; color: #e6eef0; border-radius: 14px; box-shadow: 0 18px 44px rgba(0,0,0,.4); padding: 14px; font-size: 13px;
   border-top: 4px solid #d9a441; }
 .bar h2 { margin: 0 0 2px; font-size: 15px; }
-.bar .sub { color: #9db6be; margin-bottom: 10px; direction: ltr; text-align: start; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; }
+.bar .sub { color: #9db6be; margin-bottom: 10px; direction: ltr; text-align: left; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; }
 .bar .note { color: #c9d9de; background: #1d4350; padding: 8px 10px; border-radius: 8px; margin-bottom: 8px; line-height: 1.5; }
 .opt { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 8px; cursor: pointer; }
 .opt:hover { background: #1d4350; }
@@ -66,6 +67,8 @@ let panel: HTMLElement | null = null;
 let activeField: HTMLInputElement | null = null;
 let lastFilledId: string | undefined;
 let lastCapture = '';
+/** What is typed is read only after the user agreed to it in the popup. */
+let agreed = false;
 interface Typed {
   field: HTMLInputElement;
   username: string;
@@ -298,7 +301,7 @@ function readForm(): Typed | null {
   return { field, username: usernameFor(filled[0])?.value.trim() ?? '', password: field.value };
 }
 
-function capture(values: Typed | null = readForm()) {
+function capture(values: Typed | null = agreed ? readForm() : null) {
   if (!values) return;
   const { username, password } = values;
   const key = `${location.href}|${username}|${password}`;
@@ -331,7 +334,7 @@ document.addEventListener(
   'input',
   (e) => {
     const t = e.composedPath()[0];
-    if (t instanceof HTMLInputElement && isLoginField(t)) typed = readForm();
+    if (agreed && t instanceof HTMLInputElement && isLoginField(t)) typed = readForm();
   },
   true,
 );
@@ -409,6 +412,7 @@ async function checkPending() {
 chrome.runtime.onMessage.addListener((msg: { type: string; id?: string; creds?: Credentials }, _sender, reply) => {
   // The vault was just unlocked, or the login was saved from the popup.
   if (msg?.type === 'checkPending') return void checkPending();
+  if (msg?.type === 'agreed') return void (agreed = true);
   // The popup's "Add a login for this site" starts from what is typed in the form, if anything.
   if (msg?.type === 'readForm') {
     const v = readForm() ?? typed;
@@ -424,6 +428,7 @@ chrome.runtime.onMessage.addListener((msg: { type: string; id?: string; creds?: 
 void send<Status>({ type: 'status' })
   .then((s) => {
     lang = s.lang;
+    agreed = s.agreed;
     setTimeout(checkPending, 600);
   })
   .catch(() => undefined);
