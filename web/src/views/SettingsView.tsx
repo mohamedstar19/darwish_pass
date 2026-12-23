@@ -29,19 +29,12 @@ import { InstallInfo } from '../components/InstallButton';
 import { vaultUrl } from '../lib/address';
 import { SubscriptionCard, WhatsAppCard } from './AccountCards';
 import { isNativeApp } from '../native/autofill';
+import { saveFile } from '../native/save-file';
 import { AutofillCard } from '../native/NativeViews';
 import { ShareLine } from './ShareDialog';
 import { FamilyCard } from './FamilyCard';
 
 const errKey = (e: unknown) => `err_${e instanceof AppError ? e.code : 'generic'}` as TKey;
-
-function download(name: string, content: string, type: string) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([content], { type }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -229,8 +222,8 @@ function BackupModal({ mode, file, onClose }: { mode: 'export' | 'restore'; file
           items: items.filter((i) => !i.data.trashedAt).map((i) => ({ data: { ...i.data, folderId: null }, folder: names.get(i.data.folderId ?? '') })),
         };
         const backup = await encryptBackup(pw, payload);
-        download(`darwish-pass-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(backup, null, 2), 'application/json');
-        onClose();
+        const name = `darwish-pass-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        if (await saveFile(name, JSON.stringify(backup, null, 2), 'application/json')) onClose();
       } else if (file) {
         const payload = await decryptBackup<{ items: ImportCandidate[] }>(pw, file).catch(() => {
           throw new AppError('wrongPassword');
@@ -526,7 +519,7 @@ export function SettingsView() {
             icon={<Download size={16} />}
             onClick={async () => {
               if (await confirmDialog(t('exportCsvWarn'), t('exportCsv'))) {
-                download(`darwish-pass-export-${new Date().toISOString().slice(0, 10)}.csv`, exportCsv(items, folders), 'text/csv;charset=utf-8');
+                await saveFile(`darwish-pass-export-${new Date().toISOString().slice(0, 10)}.csv`, exportCsv(items, folders), 'text/csv');
               }
             }}
           >

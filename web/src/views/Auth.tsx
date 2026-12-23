@@ -25,6 +25,7 @@ import { InstallButton } from '../components/InstallButton';
 import { CopyButton, StrengthMeter } from '../components/secret';
 import { atVault, vaultUrl } from '../lib/address';
 import { isNativeApp } from '../native/autofill';
+import { saveFile } from '../native/save-file';
 
 type Mode = 'login' | 'register' | 'recover' | 'find';
 
@@ -464,15 +465,6 @@ export function RecoveryKit({ code, onDone }: { code: string; onDone?: () => voi
   const text = `${t('recoveryKitFile')}\n${email}\n\n${code}\n\n${t('recoveryKitBody')}\n${link ? `\n${t('vaultLink')}\n${link}\n` : ''}`;
   const finish = onDone ?? dismissRecoveryCode;
 
-  const download = () => {
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'darwish-pass-recovery-code.txt';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
-
   return (
     <Modal title={t('recoveryKitTitle')} onClose={finish}>
       <p>{t('recoveryKitBody')}</p>
@@ -487,16 +479,14 @@ export function RecoveryKit({ code, onDone }: { code: string; onDone?: () => voi
       )}
       <div className="row-actions">
         <CopyButton value={code} />
-        {/* Android's in-app browser neither prints nor saves files from a page. */}
+        <Button icon={<Download size={17} />} onClick={() => void saveFile('darwish-pass-recovery-code.txt', text, 'text/plain')}>
+          {t('download')}
+        </Button>
+        {/* Android's in-app browser can't print. */}
         {!isNativeApp() && (
-          <>
-            <Button icon={<Download size={17} />} onClick={download}>
-              {t('download')}
-            </Button>
-            <Button icon={<Printer size={17} />} onClick={() => window.print()}>
-              {t('print')}
-            </Button>
-          </>
+          <Button icon={<Printer size={17} />} onClick={() => window.print()}>
+            {t('print')}
+          </Button>
         )}
       </div>
       <Button tone="primary" className="btn-block" onClick={finish}>

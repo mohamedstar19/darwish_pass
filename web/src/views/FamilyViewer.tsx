@@ -11,6 +11,7 @@ import { shareSnapshot } from '../lib/share';
 import { matchesSearch } from '../lib/vault-logic';
 import type { VaultFolder, VaultItem } from '../types';
 import { Banner, Button, Field, KeyTag, confirmDialog } from '../components/ui';
+import { saveFile } from '../native/save-file';
 import { TotpCode } from '../components/secret';
 import { ItemIcon, placeOf } from './itemMeta';
 import { SharedFields } from './ShareViewer';
@@ -150,11 +151,7 @@ function OpenVault({ owner, items, folders }: { owner: string } & Contents) {
 
   const save = async () => {
     if (!(await confirmDialog(t('fvSaveWarn'), t('fvSave')))) return;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([exportCsv(items, folders)], { type: 'text/csv;charset=utf-8' }));
-    a.download = 'darwish-pass-family-copy.csv';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    await saveFile('darwish-pass-family-copy.csv', exportCsv(items, folders), 'text/csv');
   };
 
   return (
