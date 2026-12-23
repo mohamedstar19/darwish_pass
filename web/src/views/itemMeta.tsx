@@ -1,8 +1,8 @@
 import { useSyncExternalStore, type CSSProperties } from 'react';
 import { CreditCard, Globe, Router, Smartphone, StickyNote, Wifi } from 'lucide-react';
 import type { ItemData, ItemType } from '../types';
-import { displayHost } from '../lib/url';
-import { appOf, companyOf, type Company } from '../lib/companies';
+import { appPackage, displayHost } from '../lib/url';
+import { companyOf, type Company } from '../lib/companies';
 
 export const TYPE_ICON: Record<ItemType, typeof Globe> = {
   login: Globe,
@@ -96,7 +96,7 @@ export function ItemIcon({ d, size }: { d: ItemData; size?: number }) {
 
 /** Where the credential is used: first URL host, device address or SSID. */
 export function placeOf(d: ItemData): string {
-  if (d.type === 'login') return appOf(d.urls?.[0]) ?? displayHost(d.urls?.[0]);
+  if (d.type === 'login') return appPackage(d.urls?.[0]) ?? displayHost(d.urls?.[0]);
   if (d.type === 'device') return d.host ? `${d.host}${d.port ? ':' + d.port : ''}` : '';
   if (d.type === 'wifi') return d.ssid ?? '';
   if (d.type === 'card') return d.cardNumber ? '•••• ' + d.cardNumber.replace(/\s/g, '').slice(-4) : '';

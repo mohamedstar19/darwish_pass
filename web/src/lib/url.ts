@@ -120,8 +120,15 @@ export function deviceUrl(host: string | undefined, port: string | undefined, pr
   return launchUrl(`${proto}://${h}${port ? ':' + port.trim() : ''}`);
 }
 
+/**
+ * The package of a phone app's address: "androidapp://com.app", or as Google's export writes it,
+ * "android://<hash of the app's certificate>@com.app/". Undefined for anything else.
+ */
+export function appPackage(uri: string | undefined): string | undefined {
+  return /^android(?:app)?:\/\/(?:[^@/]*@)?([\w.]+)(?:[/?#]|$)/i.exec((uri ?? '').trim())?.[1];
+}
+
 /** A place remembered for phone autofill, as people read it: the app's package or the site. */
 export function placeName(uri: string): string {
-  const app = /^androidapp:\/\/([\w.]+)/i.exec(uri.trim());
-  return app ? app[1] : displayHost(uri);
+  return appPackage(uri) ?? displayHost(uri);
 }

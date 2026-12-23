@@ -1,7 +1,7 @@
 import type { ItemData, VaultItem } from '../types';
 import { BRANDS, type Brand } from './brands';
 import { matchesSearch } from './vault-logic';
-import { deviceAddress, parseUrl, registrableDomain } from './url';
+import { appPackage, deviceAddress, parseUrl, registrableDomain } from './url';
 
 /** Who an account is with: a known company, or else the site or phone app it was saved for. */
 export interface Company {
@@ -13,7 +13,6 @@ export interface Company {
 
 type Lang = 'ar' | 'en';
 
-const APP = /^android(?:app)?:\/\/(?:[^@/]*@)?([\w.]+)/i;
 /** What may follow "google." in a "google.*" row: com, net, a country, or com.eg / co.uk. */
 const COUNTRY = /^(com|net|[a-z]{2}|com?\.[a-z]{2})$/;
 
@@ -82,7 +81,7 @@ function find(d: ItemData): Company | null {
   }
   let other: Company | null = null;
   for (const u of urls) {
-    const pkg = APP.exec(u.trim())?.[1].toLowerCase();
+    const pkg = appPackage(u)?.toLowerCase();
     if (pkg) {
       const b = brandOfApp(pkg);
       if (b) return ofBrand(b);
@@ -117,9 +116,6 @@ export function companyFromKey(key: string): Company {
 }
 
 export const companyName = (c: Company, lang: Lang) => (lang === 'ar' && c.brand ? c.brand.ar[0] : c.name);
-
-/** The package of a phone app's address, as Android autofill or Google's export writes it. */
-export const appOf = (url: string | undefined) => APP.exec((url ?? '').trim())?.[1];
 
 /**
  * Imported entries are often named after their address ("login.live.com"). Next to a company's

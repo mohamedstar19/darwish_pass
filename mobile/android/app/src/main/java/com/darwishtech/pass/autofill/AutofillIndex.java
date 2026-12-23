@@ -90,7 +90,7 @@ public final class AutofillIndex {
                 for (String d : domains) if (domain.equals(d) || domain.endsWith("." + d)) return true;
                 return false;
             }
-            return app != null && apps.contains(app);
+            return app != null && apps.contains(app.toLowerCase(Locale.ROOT)); // as in com.Slack
         }
     }
 

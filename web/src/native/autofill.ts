@@ -8,7 +8,7 @@
  */
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { create } from 'zustand';
-import { parseUrl, registrableDomain } from '../lib/url';
+import { appPackage, parseUrl, registrableDomain } from '../lib/url';
 import type { VaultItem } from '../types';
 
 export const isNativeApp = () => Capacitor.isNativePlatform();
@@ -24,7 +24,7 @@ export interface AutofillEntry {
   password: string;
   /** Registrable domains of web addresses, or the exact host of a device / IP address. */
   domains: string[];
-  /** Android package names, from androidapp://… addresses. */
+  /** Android package names, from androidapp://… and Google's android://…@… addresses. */
   apps: string[];
 }
 
@@ -71,7 +71,6 @@ export const autofillWanted = () => localStorage.getItem(PREF) === 'on';
 export const setAutofillWanted = (on: boolean) => (on ? localStorage.setItem(PREF, 'on') : localStorage.removeItem(PREF));
 
 export const appUri = (pkg: string) => `androidapp://${pkg}`;
-const APP_URI = /^androidapp:\/\/([\w.]+)/i;
 
 export function toAutofillEntry(it: VaultItem): AutofillEntry | null {
   const d = it.data;
@@ -83,13 +82,14 @@ export function toAutofillEntry(it: VaultItem): AutofillEntry | null {
   // A website login's addresses, plus places remembered from the phone (any entry type).
   const places = [...(d.type === 'login' ? (d.urls ?? []) : []), ...(d.autofillLinks ?? [])];
   for (const raw of places) {
-    const m = APP_URI.exec(raw.trim());
-    if (m) {
-      apps.add(m[1].toLowerCase());
+    const app = appPackage(raw);
+    if (app) {
+      apps.add(app.toLowerCase());
       continue;
     }
     const p = parseUrl(raw);
-    if (p) domains.add(registrableDomain(p.host));
+    // An app is never a website: "com.mybank.app" must not fill on mybank.app.
+    if (p && !p.scheme.startsWith('android')) domains.add(registrableDomain(p.host));
   }
   // A router or device: its exact address.
   if (d.type === 'device' && d.host?.trim()) {

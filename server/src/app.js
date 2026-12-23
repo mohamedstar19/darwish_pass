@@ -44,6 +44,8 @@ export function buildApp(config) {
   const limiter = new RateLimiter();
   app.addHook('onClose', async () => {
     limiter.close();
+    // A message on its way is noted in the database once it is sent (each has a time limit).
+    await Promise.allSettled([...pendingAlerts]);
     db.close();
   });
 

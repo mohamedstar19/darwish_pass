@@ -2,6 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { fakeGateway } from './fakes.js';
@@ -12,11 +16,11 @@ const key = () => randomBytes(32).toString('base64');
 const blob = (s) => `v1.${Buffer.from('iv-iv-iv-iv-').toString('base64')}.${Buffer.from(s).toString('base64')}`;
 
 /** A server whose clock the test moves, and an account with two entries, a folder and settings. */
-async function setup(t, { phone = true } = {}) {
+async function setup(t, { phone = true, dbFile = ':memory:' } = {}) {
   t.mock.timers.enable({ apis: ['Date'], now: START });
   const gw = await fakeGateway();
   const app = buildApp(loadConfig({
-    dbFile: ':memory:', secret: 'test-secret', logger: false, webDist: '', siteDir: '',
+    dbFile, secret: 'test-secret', logger: false, webDist: '', siteDir: '',
     otpUrl: gw.url, otpApiKey: gw.apiKey, licensorProduct: '', publicUrl: 'https://pass.example.test',
   }));
   t.after(() => {
@@ -211,4 +215,17 @@ test('family: without a WhatsApp number the request still shows in the vault', a
   assert.equal((await s.ask(codeKey)).body.state, 'waiting');
   assert.deepEqual(await s.told(), []);
   assert.ok((await s.call('GET', '/api/sync', undefined, s.owner.token)).body.family[0].requestedAt);
+});
+
+test('family: a server that stops while telling the owner still remembers that it told them', async (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'dpm-family-'));
+  const s = await setup(t, { dbFile: path.join(dir, 'f.db') });
+  const { codeKey, id } = await s.add(3);
+  await s.ask(codeKey);
+  await s.app.close(); // the message is still on its way
+  assert.equal(s.gw.state.messages.length, 1);
+  const db = new DatabaseSync(path.join(dir, 'f.db'));
+  assert.equal(db.prepare('SELECT told FROM family WHERE id = ?').get(id).told, 'asked-0');
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
 });

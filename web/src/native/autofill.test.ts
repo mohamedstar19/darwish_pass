@@ -32,6 +32,31 @@ describe('phone autofill copy', () => {
     expect(entryMatches(e, { app: 'com.other' })).toBe(false);
   });
 
+  it('fills in the app an entry imported from Google was saved for', () => {
+    const e = toAutofillEntry(item('fb', { urls: ['android://AbC_d-1==@com.facebook.katana/'], username: 'me', password: 'x' }))!;
+    expect(e.apps).toEqual(['com.facebook.katana']);
+    expect(entryMatches(e, { app: 'com.facebook.katana' })).toBe(true);
+    expect(entryMatches(e, { app: 'com.facebook.lite' })).toBe(false);
+    const slack = toAutofillEntry(item('slack', { urls: ['android://AbC_d-1==@com.Slack/'], username: 'me', password: 'x' }))!;
+    expect(entryMatches(slack, { app: 'com.Slack' })).toBe(true);
+  });
+
+  it('never takes an app for a website, even when its name ends like one', () => {
+    for (const url of ['android://AbC_d-1==@com.mybank.app/', 'androidapp://com.mybank.app']) {
+      const e = toAutofillEntry(item('bank', { urls: [url], username: 'me', password: 'x' }))!;
+      expect(e.domains).toEqual([]);
+      expect(entryMatches(e, { domain: 'mybank.app' })).toBe(false);
+    }
+  });
+
+  it('gives nothing to another app when the address is not a plain package name', () => {
+    for (const url of ['android://AbC==@com.real-other/', 'androidapp://com.real@evil.example', 'android://com.real:x@com.other/']) {
+      const e = toAutofillEntry(item('odd', { urls: [url], username: 'me', password: 'x' }))!;
+      expect(entryMatches(e, { app: 'com.real' }), url).toBe(false);
+      expect(e.domains, url).toEqual([]);
+    }
+  });
+
   it('a router remembered for an app fills there too, and only that router', () => {
     const clinic = toAutofillEntry(
       item('clinic', { type: 'device', host: '192.168.1.1', username: 'admin', password: 'C1', autofillLinks: ['androidapp://com.vendor.Router'] }),
