@@ -2,7 +2,7 @@ import type { ItemData, VaultItem } from '../types';
 import { deviceAddress, isPrivateHost, parseUrl, placeKey } from './url';
 import { estimateStrength } from './strength';
 
-/** The places (host[:port] or wi-fi SSID) an item's credentials belong to. */
+/** The places (host[:port], phone app or wi-fi SSID) an item's credentials belong to. */
 export function itemPlaces(d: ItemData): string[] {
   const keys = new Set<string>();
   if (d.type === 'login') {

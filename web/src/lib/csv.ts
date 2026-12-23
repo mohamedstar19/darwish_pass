@@ -83,6 +83,9 @@ function findCol(headers: string[], patterns: RegExp[]): number {
   return -1;
 }
 
+/** An address placeKey can't read still counts as itself: no two of them are one place. */
+const importPlace = (url: string) => placeKey(url) ?? url.trim().toLowerCase();
+
 export function buildImport(text: string, existing: VaultItem[], now = Date.now()): ImportPreview {
   const rows = parseCsv(text);
   if (rows.length < 2) throw new Error('empty-csv');
@@ -108,7 +111,7 @@ export function buildImport(text: string, existing: VaultItem[], now = Date.now(
   const userAtPlace = new Map<string, Set<string>>();
   for (const i of existing) {
     if (i.data.trashedAt) continue;
-    for (const p of itemPlaces(i.data)) {
+    for (const p of new Set([...itemPlaces(i.data), ...(i.data.urls ?? []).map(importPlace)])) {
       const k = `${p}|${normUser(i.data.username)}`;
       seen.add(`${k}|${i.data.password ?? ''}`);
       userAtPlace.set(k, new Set([...(userAtPlace.get(k) ?? []), i.data.password ?? '']));
@@ -132,13 +135,13 @@ export function buildImport(text: string, existing: VaultItem[], now = Date.now(
     const notes = get(idx.note);
     if (!url && !username && !password && !notes) continue;
 
-    const key = `${placeKey(url)}|${normUser(username)}|${password}`;
+    const key = `${importPlace(url)}|${normUser(username)}|${password}`;
     if (url && seen.has(key)) {
       skippedExact++;
       continue;
     }
     seen.add(key);
-    const placeUser = `${placeKey(url)}|${normUser(username)}`;
+    const placeUser = `${importPlace(url)}|${normUser(username)}`;
     const known = userAtPlace.get(placeUser);
     if (url && known && !known.has(password)) sameUserDifferentPassword++;
     userAtPlace.set(placeUser, new Set([...(known ?? []), password]));

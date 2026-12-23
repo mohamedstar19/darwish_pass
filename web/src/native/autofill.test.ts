@@ -42,7 +42,7 @@ describe('phone autofill copy', () => {
   });
 
   it('never takes an app for a website, even when its name ends like one', () => {
-    for (const url of ['android://AbC_d-1==@com.mybank.app/', 'androidapp://com.mybank.app']) {
+    for (const url of ['android://AbC_d-1==@com.mybank.app/', 'androidapp://com.mybank.app', 'iosapp://com.mybank.app']) {
       const e = toAutofillEntry(item('bank', { urls: [url], username: 'me', password: 'x' }))!;
       expect(e.domains).toEqual([]);
       expect(entryMatches(e, { domain: 'mybank.app' })).toBe(false);

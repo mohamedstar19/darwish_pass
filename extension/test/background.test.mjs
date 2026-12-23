@@ -93,6 +93,11 @@ before(async () => {
     home: { type: 'device', title: 'Router', label: 'Home', host: '192.168.1.1', username: 'admin', password: 'Home#2' },
     google: { type: 'login', title: 'Example', urls: ['https://accounts.example.com'], username: 'me', password: 'Ex#3' },
     bank: { type: 'login', title: 'Bank', urls: ['https://mybank.example'], username: 'owner', password: 'Bank#4', reprompt: true },
+    // Phone apps. Their package reads like a site's name, but realbank.app may belong to anybody.
+    phoneApp: { type: 'login', title: 'App, saved on the phone', urls: ['androidapp://com.realbank.app'], username: 'sara', password: 'App#5' },
+    googleApp: { type: 'login', title: 'App, from Google', urls: ['android://AbC-_1==@com.realbank.app/'], username: 'sara', password: 'App#6' },
+    iosApp: { type: 'login', title: 'App, from an iPhone', urls: ['iosapp://com.realbank.app'], username: 'sara', password: 'App#7' },
+    both: { type: 'login', title: 'App and site', urls: ['android://AbC-_1==@com.shop.app/', 'https://sarashop.example'], username: 'sara', password: 'Shop#8' },
   };
   for (const [key, d] of Object.entries(seed)) {
     const id = crypto.randomUUID();
@@ -251,6 +256,31 @@ test('passwords go only to a page at the entry’s own address', async () => {
   assert.equal(await call({ type: 'fill', id: ids.clinic }, page(3, 'https://evil.example.org/')), null);
   assert.equal(await call({ type: 'secret', id: ids.clinic }, page(1, 'http://192.168.1.1/')), null, 'pages cannot read secrets directly');
   assert.equal(await call({ type: 'search', q: 'router' }, page(1, 'http://192.168.1.1/')), null);
+});
+
+test('an app’s password is never offered or filled on a site with a name like the app’s', async () => {
+  for (const url of ['https://realbank.app/login', 'https://www.realbank.app/', 'https://com.realbank.app/login', 'https://shop.app/']) {
+    assert.deepEqual(await call({ type: 'matches' }, page(30, url)), [], url);
+    for (const id of [ids.phoneApp, ids.googleApp, ids.iosApp, ids.both]) {
+      assert.equal(await call({ type: 'fill', id }, page(30, url)), null, url);
+    }
+  }
+  tabs[30] = { id: 30, url: 'https://realbank.app/login' };
+  sent.length = 0;
+  assert.equal(await call({ type: 'fillTab', id: ids.googleApp, tabId: 30 }, popup), false, 'nor from the popup');
+  assert.deepEqual(sent, []);
+
+  // The same username and password typed on that site is a login of its own, and the app's entry stays as it is.
+  const site = page(30, 'https://realbank.app/login');
+  await call({ type: 'capture', url: site.url, username: 'sara', password: 'App#5' }, site);
+  assert.deepEqual((await call({ type: 'pendingSave' }, site)).same, []);
+  await assert.rejects(call({ type: 'commitSave', mode: 'update', id: ids.phoneApp }, site), /bad-target/);
+  await call({ type: 'dismissSave' }, site);
+
+  // An entry that has a website too still fills there, and the popup's search still finds the apps.
+  assert.deepEqual((await call({ type: 'matches' }, page(30, 'https://sarashop.example/in'))).map((m) => [m.id, m.exact]), [[ids.both, true]]);
+  assert.equal((await call({ type: 'fill', id: ids.both }, page(30, 'https://sarashop.example/in'))).password, 'Shop#8');
+  assert.equal((await call({ type: 'search', q: 'realbank' }, popup)).length, 3);
 });
 
 test('a protected entry needs the master password before its password leaves', async () => {

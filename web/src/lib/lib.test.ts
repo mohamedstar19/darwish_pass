@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createVaultKey,
   decryptBackup,
@@ -19,7 +19,7 @@ import { utf8 } from './encoding';
 import { buildImport, exportCsv, parseCsv } from './csv';
 import { findSameAccount, securityReport, withPasswordHistory } from './vault-logic';
 import { estimateStrength } from './strength';
-import { displayHost, placeKey } from './url';
+import { displayHost, isAppAddress, placeKey } from './url';
 import type { ItemData, VaultItem } from '../types';
 
 const fastKdf = () => ({ ...newKdfParams(), memory: 19456, iterations: 2 });
@@ -196,6 +196,57 @@ describe('url + strength', () => {
     expect(placeKey('192.168.1.1:8080')).toBe('192.168.1.1:8080');
     expect(placeKey('HTTPS://WWW.Example.com/a')).toBe('www.example.com');
     expect(displayHost('https://www.example.com/a')).toBe('example.com');
+  });
+  it('keeps an app apart from the site that has the same name', () => {
+    const site = placeKey('https://com.realbank.app');
+    for (const app of ['androidapp://com.realbank.app', 'android://AbC-_1==@com.realbank.app/', 'iosapp://com.realbank.app']) {
+      expect(isAppAddress(app)).toBe(true);
+      expect(placeKey(app)).not.toBe(site);
+    }
+    expect(isAppAddress('https://android.com')).toBe(false);
+    expect(isAppAddress('android.com')).toBe(false);
+    // The phone's way and Google's way of writing it are one app, whatever the case.
+    expect(placeKey('androidapp://com.Slack')).toBe(placeKey('android://AbC-_1==@com.slack/'));
+    // A device called "app" is still a device.
+    expect(placeKey('app:8080')).toBe('app:8080');
+  });
+  it('an app imported twice is skipped; a site with its name is not', () => {
+    const now = 1;
+    const saved: VaultItem = { id: 'a', revision: 1, data: { type: 'login', title: 'Bank', urls: ['androidapp://com.realbank.app'], username: 'sara', password: 'App#5', createdAt: now, updatedAt: now } };
+    const csv = ['name,url,username,password', 'Bank,android://AbC-_1==@com.realbank.app/,sara,App#5', 'Site,https://com.realbank.app/,sara,App#5'].join('\n');
+    const r = buildImport(csv, [saved]);
+    expect(r.skippedExact).toBe(1);
+    expect(r.candidates.map((c) => c.data.title)).toEqual(['Site']);
+    expect(findSameAccount([saved], { ...saved.data, urls: ['https://com.realbank.app'] })).toEqual([]);
+  });
+  it('imports every app account, also where the browser cannot read android:// (Chrome)', () => {
+    // Chrome gives such an address no host at all; Node does, so the browser's answer is copied here.
+    const Real = URL;
+    vi.stubGlobal('URL', class extends Real {
+      get hostname() {
+        return /^(android|androidapp|iosapp):$/.test(this.protocol) ? '' : super.hostname;
+      }
+    });
+    try {
+      const csv = [
+        'name,url,username,password',
+        'One,android://AbC-_1==@com.app.one/,sara,Same#1',
+        'Two,android://XyZ-_2==@com.app.two/,sara,Same#1',
+        'Two again,android://XyZ-_2==@com.app.two/,sara,Same#1',
+        'Two other,android://XyZ-_2==@com.app.two/,sara,Other#2',
+        'File A,file:///a.html,sara,Same#1',
+        'File B,file:///b.html,sara,Same#1',
+      ].join('\n');
+      const r = buildImport(csv, []);
+      expect(r.candidates.map((c) => c.data.title)).toEqual(['One', 'Two', 'Two other', 'File A', 'File B']);
+      expect([r.skippedExact, r.sameUserDifferentPassword]).toEqual([1, 1]);
+      // The same file again adds nothing.
+      const saved = r.candidates.map((c, i): VaultItem => ({ id: String(i), revision: 1, data: c.data }));
+      expect(buildImport(csv, saved).candidates).toEqual([]);
+      expect(findSameAccount(saved, saved[1].data).map((i) => i.data.title)).toEqual(['Two', 'Two other']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it('scores obvious passwords low and random ones high', () => {
     expect(estimateStrength('admin123').score).toBe(0);

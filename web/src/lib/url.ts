@@ -85,11 +85,32 @@ export function deviceFields(raw: string | undefined): DeviceAddress | null {
   return p ? { host: deviceHost(p.host), port: p.port || undefined, protocol: p.scheme } : null;
 }
 
-/** "host" or "host:port" — the place a credential belongs to (scheme ignored on purpose). */
-export function placeKey(raw: string | undefined): string | null {
-  const p = parseUrl(raw);
-  return p ? (p.port ? `${p.host}:${p.port}` : p.host) : null;
+/**
+ * A phone app's address: "androidapp://…", Google's "android://…", or "iosapp://…" from other
+ * managers. An app's name reads like a website's (com.bank.app, bank.app), but that site may belong
+ * to anybody, so an app is never matched with a site.
+ */
+export function isAppAddress(raw: string | undefined): boolean {
+  return /^(?:android\w*|iosapp):\/\//i.test((raw ?? '').trim());
 }
+
+/** What placeKey puts before an app's name. No site or device key can start with it. */
+const APP_PLACE = 'app://';
+
+/** "host" or "host:port" — the place a credential belongs to (web schemes ignored on purpose). */
+export function placeKey(raw: string | undefined): string | null {
+  if (isAppAddress(raw)) {
+    // Read here, not by parseUrl: Chrome gives "android://…" no host, so every app would look the same.
+    const app = /:\/\/(?:[^@/]*@)?([^/?#]+)/.exec(raw!)?.[1];
+    return app ? APP_PLACE + app.trim().toLowerCase() : null;
+  }
+  const p = parseUrl(raw);
+  if (!p) return null;
+  return p.port ? `${p.host}:${p.port}` : p.host;
+}
+
+/** Whether a placeKey is an app's. */
+export const isAppPlace = (key: string) => key.startsWith(APP_PLACE);
 
 export function registrableDomain(host: string): string {
   if (IPV4.test(host) || !host.includes('.')) return host;

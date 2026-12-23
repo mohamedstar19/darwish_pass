@@ -17,7 +17,7 @@ import {
   type KdfParams,
 } from '../../web/src/crypto/vault-crypto';
 import { b64, unb64, uuid } from '../../web/src/lib/encoding';
-import { parseUrl, registrableDomain } from '../../web/src/lib/url';
+import { isAppPlace, parseUrl, registrableDomain } from '../../web/src/lib/url';
 import { itemPlaces, matchesSearch, normUser, withPasswordHistory } from '../../web/src/lib/vault-logic';
 import { parseTotp, totp } from '../../web/src/lib/totp';
 import { DEFAULT_PASSWORD, PRESETS, generatePassword } from '../../web/src/lib/generator';
@@ -317,7 +317,7 @@ function summary(i: VaultItem, exact: boolean): EntrySummary {
   return { id: i.id, title: d.title, label: d.label, username: d.username, type: d.type, place, exact, protected: d.reprompt || undefined };
 }
 
-/** Entries whose address belongs to this page. Local/IP addresses need an exact host[:port] match. */
+/** Entries whose address belongs to this page. Local/IP addresses need an exact host[:port] match; phone apps never match. */
 function matchesFor(pageUrl: string): { item: VaultItem; exact: boolean }[] {
   const p = parseUrl(pageUrl);
   if (!p || !['http', 'https'].includes(p.scheme)) return [];
@@ -330,6 +330,7 @@ function matchesFor(pageUrl: string): { item: VaultItem; exact: boolean }[] {
     if (d.trashedAt || (d.type !== 'login' && d.type !== 'device')) continue;
     let hit: boolean | null = null;
     for (const place of itemPlaces(d)) {
+      if (isAppPlace(place)) continue;
       if (place === exactKey) hit = true;
       else if (!local && hit === null) {
         const host = place.replace(/:\d+$/, '');

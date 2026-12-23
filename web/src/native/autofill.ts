@@ -8,7 +8,7 @@
  */
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { create } from 'zustand';
-import { appPackage, parseUrl, registrableDomain } from '../lib/url';
+import { appPackage, isAppAddress, parseUrl, registrableDomain } from '../lib/url';
 import type { VaultItem } from '../types';
 
 export const isNativeApp = () => Capacitor.isNativePlatform();
@@ -89,7 +89,7 @@ export function toAutofillEntry(it: VaultItem): AutofillEntry | null {
     }
     const p = parseUrl(raw);
     // An app is never a website: "com.mybank.app" must not fill on mybank.app.
-    if (p && !p.scheme.startsWith('android')) domains.add(registrableDomain(p.host));
+    if (p && !isAppAddress(raw)) domains.add(registrableDomain(p.host));
   }
   // A router or device: its exact address.
   if (d.type === 'device' && d.host?.trim()) {
