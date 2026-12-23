@@ -22,9 +22,19 @@ let status: Status;
 let lang: Lang = 'en';
 const t = (k: Parameters<typeof tr>[1], v?: Record<string, string>) => tr(lang, k, v);
 
+const serverUrl = () => status?.serverUrl || SERVER_URL;
+const serverName = () => ({ server: '\u2066' + new URL(serverUrl()).host + '\u2069' });
+
+/** The tab shows what an extension can't see: a wrong clock, blocked address, network sign-in page… */
+const opensServer = (code: string) => code === 'offline' || code === 'server_down' || code.startsWith('http_');
+
 function errorText(code: string): string {
   if (code === 'invalid_credentials' || code === 'decrypt-failed' || code === 'bad-envelope') return t('errWrong');
-  if (code === 'offline') return t('errOffline', { server: '\u2066' + new URL(status?.serverUrl || SERVER_URL).host + '\u2069' });
+  if (code === 'offline') return t('errOffline', serverName());
+  if (code === 'offline_device') return t('errOfflineDevice');
+  // Kaspersky answers 499 itself when it blocks an address or doesn't trust the certificate it sees.
+  if (code === 'http_499') return t('errBlocked', serverName());
+  if (code === 'server_down') return t('errServerDown', serverName());
   if (code === 'otp_wrong') return t('errOtpWrong');
   if (code === 'otp_expired' || code === 'otp_locked') return t('errOtpExpired');
   if (code === 'otp_resend_limited') return t('errOtpWait');
@@ -75,7 +85,9 @@ function form(fields: HTMLInputElement[], submitText: string, onSubmit: (vals: s
     try {
       await onSubmit(fields.map((i) => i.value));
     } catch (ex) {
-      err.textContent = errorText(ex instanceof Error ? ex.message : 'error');
+      const code = ex instanceof Error ? ex.message : 'error';
+      err.textContent = errorText(code);
+      if (opensServer(code)) err.append(h('a', { href: serverUrl(), target: '_blank', rel: 'noopener' }, t('openServer', serverName())));
       btn.disabled = false;
       btn.textContent = submitText;
     }

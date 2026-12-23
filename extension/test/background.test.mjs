@@ -1,6 +1,7 @@
 // Drives the real background worker (bundled) against a real server, with a fake `chrome` API.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -112,6 +113,54 @@ test('the manifest lets the worker run WebAssembly (Argon2id needs it; Chrome bl
   const csp = manifest.content_security_policy?.extension_pages ?? '';
   assert.match(csp, /script-src 'self' 'wasm-unsafe-eval'/);
   assert.doesNotMatch(csp, /'unsafe-eval'|https?:/, 'nothing beyond WebAssembly');
+});
+
+/** Stands between the extension and the server; `fault(req, res)` returns true when it handled the request itself. */
+async function flakyFront(fault) {
+  const seen = [];
+  const front = createServer(async (req, res) => {
+    seen.push(req.url);
+    if (fault(req, res, seen.length)) return;
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const r = await fetch(baseUrl + req.url, { method: req.method, headers: { 'content-type': 'application/json' }, body: chunks.length ? Buffer.concat(chunks) : undefined });
+    res.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text());
+  });
+  await new Promise((r) => front.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${front.address().port}`, seen, close: () => (front.closeAllConnections(), front.close()) };
+}
+const signInAt = (serverUrl) => call({ type: 'login', serverUrl, email: 'nobody@example.test', password: 'Not-a-real-password-1' }, popup);
+const page502 = (res, status) => (res.writeHead(status, { 'content-type': 'text/html' }).end('<h1>Cloudflare</h1>'), true);
+
+test('one dropped connection does not stop a sign-in', async () => {
+  const front = await flakyFront((req, res, n) => n === 1 && (req.socket.destroy(), true));
+  await assert.rejects(signInAt(front.url), /^Error: invalid_credentials$/, 'the server was reached');
+  assert.deepEqual(front.seen, ['/api/auth/prelogin', '/api/auth/prelogin', '/api/auth/login']);
+  front.close();
+});
+
+test('the sign-in itself is never sent twice', async () => {
+  const front = await flakyFront((req) => req.url === '/api/auth/login' && (req.socket.destroy(), true));
+  await assert.rejects(signInAt(front.url), /^Error: offline$/);
+  assert.equal(front.seen.filter((u) => u === '/api/auth/login').length, 1);
+  front.close();
+});
+
+test('each reason for a failed sign-in has its own code', async () => {
+  const down = await flakyFront((req, res) => page502(res, 530));
+  await assert.rejects(signInAt(down.url), /^Error: server_down$/, 'the tunnel is down');
+  down.close();
+  const blocked = await flakyFront((req, res) => page502(res, 403));
+  await assert.rejects(signInAt(blocked.url), /^Error: http_403$/, 'an answer from something in between');
+  assert.equal(blocked.seen.length, 1, 'a refusal is not repeated');
+  blocked.close();
+  await assert.rejects(signInAt(blocked.url), /^Error: offline$/, 'nothing answers at that address');
+  Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+  try {
+    await assert.rejects(signInAt(blocked.url), /^Error: offline_device$/);
+  } finally {
+    delete navigator.onLine;
+  }
 });
 
 test('sign in from the popup', async () => {

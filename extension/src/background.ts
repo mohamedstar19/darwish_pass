@@ -166,10 +166,41 @@ async function authed<T>(fn: () => Promise<T>): Promise<T> {
 
 async function syncRecords() {
   await configureApi();
-  const res = await authed(() => api.sync());
+  const res = await authed(() => withRetry(() => api.sync()));
   await chrome.storage.session.set({ records: res.records });
   await chrome.storage.local.set({ kdf: res.kdf, protectedKey: res.protectedKey });
   await decryptAll(res.records);
+}
+
+/** Waits before trying again when a connection drops. */
+const RETRY_AFTER = [500, 1500];
+
+/** No answer at all, or an error page from in front of the server (its own errors always carry a code). */
+const noAnswer = (e: unknown) => e instanceof ApiError && (e.status === 0 || (e.status >= 500 && e.code === 'error'));
+
+/**
+ * Rides out a short drop: a tunnel reconnecting, a laptop just back on Wi-Fi. Only for calls that
+ * change nothing on the server. A slow failure is not repeated, or the popup would seem stuck.
+ */
+async function withRetry<T>(call: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    const started = Date.now();
+    try {
+      return await call();
+    } catch (e) {
+      if (!noAnswer(e) || i >= RETRY_AFTER.length || Date.now() - started > 5000) throw e;
+      await new Promise((r) => setTimeout(r, RETRY_AFTER[i]));
+    }
+  }
+}
+
+/** The code the popup turns into a message. */
+function errorCode(err: unknown): string {
+  if (!(err instanceof ApiError)) return err instanceof Error ? err.message : 'error';
+  if (err.status >= 500 && err.code === 'error') return 'server_down';
+  if (err.status > 0) return err.code === 'error' ? `http_${err.status}` : err.code;
+  // The browser doesn't tell an extension why a request failed; the popup links to a tab that shows it.
+  return navigator.onLine === false ? 'offline_device' : 'offline';
 }
 
 async function deriveForLogin(serverUrl: string, email: string, password: string) {
@@ -177,7 +208,7 @@ async function deriveForLogin(serverUrl: string, email: string, password: string
   setBaseUrl(url);
   setToken(null);
   const mail = email.trim().toLowerCase();
-  const { kdf } = await api.prelogin(mail);
+  const { kdf } = await withRetry(() => api.prelogin(mail));
   assertSafeKdf(kdf);
   const keys = await keysFromPassword(password, kdf);
   return { url, mail, keys, trustId: `${url}|${mail}` };
@@ -560,10 +591,7 @@ async function handle(msg: Msg, sender: chrome.runtime.MessageSender): Promise<u
 chrome.runtime.onMessage.addListener((msg: Msg, sender, sendResponse) => {
   handle(msg, sender).then(
     (result) => sendResponse({ ok: true, result }),
-    (err: unknown) => {
-      const code = err instanceof ApiError ? (err.status === 0 ? 'offline' : err.code) : err instanceof Error ? err.message : 'error';
-      sendResponse({ ok: false, error: code });
-    },
+    (err: unknown) => sendResponse({ ok: false, error: errorCode(err) }),
   );
   return true;
 });

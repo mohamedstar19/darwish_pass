@@ -23,6 +23,7 @@ button.ghost { border: 1px solid var(--line); background: transparent; color: va
 button.small { font-size: 12px; padding: 3px 8px; }
 .error { margin: 0; color: var(--danger); font-size: 13px; min-height: 0; }
 .error:empty { display: none; }
+.error a { display: block; margin-top: 4px; color: var(--brass); }
 .who { display: flex; flex-direction: column; padding: 8px 10px; border-radius: 8px; background: var(--surface); }
 .who span { color: var(--text-2); font-size: 13px; }
 .foot { display: flex; justify-content: space-between; align-items: center; padding-top: 4px; }

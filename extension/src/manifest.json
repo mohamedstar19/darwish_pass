@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Darwish Pass",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Fill and save passwords from your self-hosted Darwish Pass vault. Same-username entries stay separate.",
   "minimum_chrome_version": "116",
   "action": {
