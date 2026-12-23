@@ -28,6 +28,20 @@ const serverName = () => ({ server: '\u2066' + new URL(serverUrl()).host + '\u20
 /** The tab shows what an extension can't see: a wrong clock, blocked address, network sign-in page… */
 const opensServer = (code: string) => code.startsWith('offline|') || code === 'offline' || code === 'server_down' || code.startsWith('http_');
 
+/**
+ * Nothing answered at the address the DNS gave. Cloudflare gives the site different addresses through different
+ * DNS services, and some networks drop a few of them, so another DNS gets through where a retry never will.
+ */
+const isTimeout = (reason: string) => /TIMED_OUT|ADDRESS_UNREACHABLE/.test(reason);
+
+/** A page can't link to browser settings; the extension has to open the tab. */
+function dnsLink() {
+  const b = h('button', { class: 'link', type: 'button' }, t('openDns'));
+  const url = /\bEdg\//.test(navigator.userAgent) ? 'edge://settings/privacy/security' : 'chrome://settings/security';
+  b.addEventListener('click', () => void chrome.tabs.create({ url }));
+  return b;
+}
+
 /** What to do about the reason Chrome gave for stopping the request ("offline|ERR_…|/api/…"). */
 function offlineText(reason: string): string {
   if (reason === 'ERR_INTERNET_DISCONNECTED') return t('errOfflineDevice');
@@ -37,7 +51,8 @@ function offlineText(reason: string): string {
   if (/PROXY|TUNNEL|SOCKS/.test(reason)) return t('errProxy', serverName());
   if (/NAME_|DNS/.test(reason)) return t('errDns', serverName());
   if (/BLOCKED|DENIED|^HTTP_4/.test(reason)) return t('errRefused', serverName());
-  if (/TIMED_OUT|RESET|CLOSED|REFUSED|UNREACHABLE|NETWORK_CHANGED|QUIC|HTTP2|EMPTY/.test(reason)) return t('errCut', serverName());
+  if (isTimeout(reason)) return t('errTimeout', serverName());
+  if (/RESET|CLOSED|REFUSED|UNREACHABLE|NETWORK_CHANGED|QUIC|HTTP2|EMPTY/.test(reason)) return t('errCut', serverName());
   return t('errOffline', serverName());
 }
 
@@ -103,7 +118,8 @@ function form(fields: HTMLInputElement[], submitText: string, onSubmit: (vals: s
       // The exact reason, so a screenshot is enough to find the cause.
       const [, reason, path] = code.split('|');
       if (reason) err.append(h('small', { class: 'err-code', dir: 'ltr' }, `${reason} (${path})`));
-      if (opensServer(code)) err.append(h('a', { href: serverUrl(), target: '_blank', rel: 'noopener' }, t('openServer', serverName())));
+      if (reason && isTimeout(reason)) err.append(dnsLink());
+      else if (opensServer(code)) err.append(h('a', { href: serverUrl(), target: '_blank', rel: 'noopener' }, t('openServer', serverName())));
       btn.disabled = false;
       btn.textContent = submitText;
     }

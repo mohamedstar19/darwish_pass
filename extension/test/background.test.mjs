@@ -141,6 +141,15 @@ test('the popup has a message, in both languages, for every reason Chrome can gi
   assert.ok(JSON.parse(src('manifest.json')).permissions.includes('webRequest'), 'needed to learn the reason');
 });
 
+test('a timeout sends people to another DNS, never to 1.1.1.1', async () => {
+  const { readFileSync } = await import('node:fs');
+  const text = readFileSync(path.join(here, '../src/shared.ts'), 'utf8');
+  const all = (key) => [...text.matchAll(new RegExp(`  ${key}: '(.*)',`, 'g'))].map((m) => m[1]);
+  assert.equal(all('errTimeout').length, 2);
+  for (const s of all('errTimeout')) assert.match(s, /Google \(Public DNS\)/);
+  for (const s of all('errDns')) assert.ok(s.includes('8.8.8.8') && !s.includes('1.1.1.1'), s);
+});
+
 test('one dropped connection does not stop a sign-in', async () => {
   const front = await flakyFront((req, res, n) => n === 1 && (req.socket.destroy(), true));
   await assert.rejects(signInAt(front.url), /^Error: invalid_credentials$/, 'the server was reached');
