@@ -1,10 +1,11 @@
 // Offline shell for the PWA. API calls are never cached (the vault cache lives encrypted in IndexedDB).
-const CACHE = 'darwish-pass-v2';
-// Everything is relative to where the app is served (/app/).
+const CACHE = 'darwish-pass-v3';
+// The vault's page is where this worker was registered; its files are always under /app/.
 const BASE = new URL(self.registration.scope).pathname;
+const FILES = '/app/';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'].map((p) => BASE + p))));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll([BASE, `${BASE}manifest.webmanifest`, ...['icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'].map((p) => FILES + p)])));
   self.skipWaiting();
 });
 
@@ -17,10 +18,10 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin || !url.pathname.startsWith(BASE)) return;
+  if (req.method !== 'GET' || url.origin !== self.location.origin || !(url.pathname.startsWith(BASE) || url.pathname.startsWith(FILES))) return;
 
   // Hashed build assets never change: cache first.
-  if (url.pathname.startsWith(BASE + 'assets/')) {
+  if (url.pathname.startsWith(`${FILES}assets/`)) {
     event.respondWith(
       caches.match(req).then(
         (hit) =>

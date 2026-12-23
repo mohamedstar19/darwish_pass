@@ -30,6 +30,8 @@ interface Persisted {
   token?: string;
   kdf?: KdfParams;
   protectedKey?: string;
+  /** Where the vault opens on the server. Only a signed-in account is told. */
+  vaultPath?: string;
   lang?: Lang;
   lockMinutes?: number;
   /** WhatsApp-code trust tokens, per server and account: `${serverUrl}|${email}`. */
@@ -168,7 +170,7 @@ async function syncRecords() {
   await configureApi();
   const res = await authed(() => withRetry(() => api.sync()));
   await chrome.storage.session.set({ records: res.records });
-  await chrome.storage.local.set({ kdf: res.kdf, protectedKey: res.protectedKey });
+  await chrome.storage.local.set({ kdf: res.kdf, protectedKey: res.protectedKey, vaultPath: res.user.vaultPath ?? '/app/' });
   await decryptAll(res.records);
 }
 
@@ -246,7 +248,7 @@ async function deriveForLogin(serverUrl: string, email: string, password: string
 
 async function finishLogin(url: string, mail: string, authKeyValue: string, wrapKey: CryptoKey, res: AuthResponse) {
   const raw = await unwrapVaultKeyBytes(wrapKey, res.protectedKey);
-  await chrome.storage.local.set({ serverUrl: url, email: mail, token: res.token, kdf: res.kdf, protectedKey: res.protectedKey });
+  await chrome.storage.local.set({ serverUrl: url, email: mail, token: res.token, kdf: res.kdf, protectedKey: res.protectedKey, vaultPath: res.user.vaultPath ?? '/app/' });
   if (res.trustToken) {
     const { trust = {} } = await prefs();
     await chrome.storage.local.set({ trust: { ...trust, [`${url}|${mail}`]: res.trustToken } });
@@ -462,7 +464,7 @@ async function handle(msg: Msg, sender: chrome.runtime.MessageSender): Promise<u
     case 'status': {
       const p = await prefs();
       const lang: Lang = p.lang ?? (navigator.language?.startsWith('ar') ? 'ar' : 'en');
-      return { configured: !!p.protectedKey, unlocked, serverUrl: p.serverUrl ?? '', email: p.email ?? '', lang } satisfies Status;
+      return { configured: !!p.protectedKey, unlocked, serverUrl: p.serverUrl ?? '', vaultUrl: `${p.serverUrl ?? ''}${p.vaultPath ?? '/app/'}`, email: p.email ?? '', lang } satisfies Status;
     }
     case 'pendingSave': {
       // A page asks only for its own tab, from its top frame; the popup names the active tab.

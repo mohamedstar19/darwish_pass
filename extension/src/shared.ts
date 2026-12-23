@@ -16,6 +16,8 @@ export interface Status {
   configured: boolean;
   unlocked: boolean;
   serverUrl: string;
+  /** The vault's address on the web. */
+  vaultUrl: string;
   email: string;
   lang: Lang;
 }

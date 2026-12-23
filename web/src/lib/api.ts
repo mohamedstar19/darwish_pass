@@ -17,6 +17,8 @@ export interface PublicUser {
   email: string;
   name: string;
   createdAt: number;
+  /** Where the vault opens on the web, e.g. /app/. */
+  vaultPath?: string;
   /** The owner's account: sees the dashboard. */
   admin?: boolean;
 }
@@ -53,6 +55,8 @@ export interface AlertInfo {
   device: { ar: string; en: string };
   place: { ar: string; en: string };
   signedOut: boolean;
+  /** Where the vault opens, once the device is signed out. */
+  vaultPath?: string;
 }
 
 export interface Subscription {
@@ -219,7 +223,7 @@ export const api = {
   setLoginAlerts: (on: boolean) => call<{ otp: OtpInfo }>('POST', '/api/account/alerts', { on }),
   testAlert: (lang: string) => call<{ ok: true; phoneHint: string | null }>('POST', '/api/account/alerts/test', { lang }),
   alertInfo: (token: string) => call<AlertInfo>('GET', `/api/alerts/${encodeURIComponent(token)}`),
-  alertSignOut: (token: string) => call<{ ok: true }>('POST', `/api/alerts/${encodeURIComponent(token)}/signout`),
+  alertSignOut: (token: string) => call<{ ok: true; vaultPath: string }>('POST', `/api/alerts/${encodeURIComponent(token)}/signout`),
   peekShare: (id: string) => call<{ expiresAt: number; viewsLeft: number }>('GET', `/api/shares/${encodeURIComponent(id)}`),
   openShare: (id: string) => call<{ data: string; expiresAt: number; viewsLeft: number }>('POST', `/api/shares/${encodeURIComponent(id)}/open`),
   sessions: () => call<{ current: string; sessions: SessionInfo[] }>('GET', '/api/sessions'),

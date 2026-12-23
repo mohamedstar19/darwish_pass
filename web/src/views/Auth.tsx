@@ -21,6 +21,7 @@ import { estimateStrength } from '../lib/strength';
 import { Banner, Button, Field, Modal, Segmented } from '../components/ui';
 import { InstallButton } from '../components/InstallButton';
 import { CopyButton, StrengthMeter } from '../components/secret';
+import { atVault, vaultUrl } from '../lib/address';
 
 type Mode = 'login' | 'register' | 'recover';
 
@@ -65,7 +66,7 @@ export function Brand() {
 export function AuthScreen() {
   const t = useT();
   const notice = useVault((s) => s.authNotice);
-  const [mode, setMode] = useState<Mode>(lastEmail() ? 'login' : 'register');
+  const [mode, setMode] = useState<Mode>(lastEmail() && atVault() ? 'login' : 'register');
   const [email, setEmail] = useState(lastEmail());
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -75,6 +76,8 @@ export function AuthScreen() {
   const [error, setError] = useState<TKey | null>(notice ? (`err_${notice}` as TKey) : null);
 
   const needsNewPassword = mode !== 'login';
+  // On /join/ people only create accounts; signing in is at the vault's own address.
+  const [joining] = useState(() => !atVault());
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -106,7 +109,7 @@ export function AuthScreen() {
   return (
     <div className="auth-page">
       <div className="auth-top">
-        <InstallButton compact />
+        {!joining && <InstallButton compact />}
         <LangSwitch />
       </div>
       <form className="tag-card" onSubmit={submit} noValidate>
@@ -159,7 +162,8 @@ export function AuthScreen() {
               </button>
             </>
           )}
-          {mode !== 'login' && (
+          {joining && <p className="muted">{t('joinHaveAccount')}</p>}
+          {!joining && mode !== 'login' && (
             <button type="button" className="link" onClick={() => switchTo('login')}>
               {mode === 'register' ? t('haveAccount') : t('backToSignIn')}
             </button>
@@ -319,7 +323,9 @@ export function UnlockScreen() {
 export function RecoveryKit({ code, onDone }: { code: string; onDone?: () => void }) {
   const t = useT();
   const email = useVault((s) => s.account?.email ?? '');
-  const text = `${t('recoveryKitFile')}\n${email}\n\n${code}\n\n${t('recoveryKitBody')}\n`;
+  const path = useVault((s) => s.account?.vaultPath);
+  const link = path ? vaultUrl(path) : null;
+  const text = `${t('recoveryKitFile')}\n${email}\n\n${code}\n\n${t('recoveryKitBody')}\n${link ? `\n${t('vaultLink')}\n${link}\n` : ''}`;
   const finish = onDone ?? dismissRecoveryCode;
 
   const download = () => {
@@ -339,6 +345,14 @@ export function RecoveryKit({ code, onDone }: { code: string; onDone?: () => voi
           <span key={i}>{g}</span>
         ))}
       </div>
+      {link && (
+        <p>
+          {t('vaultLinkKeep')}{' '}
+          <bdi className="mono vault-link" dir="ltr">
+            {link}
+          </bdi>
+        </p>
+      )}
       <div className="row-actions">
         <CopyButton value={code} />
         <Button icon={<Download size={17} />} onClick={download}>

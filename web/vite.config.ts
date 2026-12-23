@@ -5,7 +5,7 @@ const apiPort = process.env.API_PORT ?? '3060';
 
 // `vite build --mode app` builds the copy packed into the Android app (served at https://localhost/).
 export default defineConfig(({ mode }) => ({
-  // The vault lives at /app/; the landing site (../site) is served at /.
+  // Where the build's files are. The vault's page itself can be elsewhere: see VAULT_PATH in server/src/config.js.
   base: mode === 'app' ? '/' : '/app/',
   plugins: [react()],
   server: {

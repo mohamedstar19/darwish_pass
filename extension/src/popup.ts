@@ -376,7 +376,7 @@ async function vaultView(flash?: string) {
     saveOff = h('div', { class: 'save-off' }, h('span', {}, t('saveOffOn')), again);
   }
 
-  const vaultLink = h('a', { href: `${status.serverUrl}/app/`, target: '_blank', rel: 'noopener' }, t('openVault'));
+  const vaultLink = h('a', { href: status.vaultUrl, target: '_blank', rel: 'noopener' }, t('openVault'));
   const webPage = !!tab?.url && /^https?:/i.test(tab.url);
   const addBtn = webPage && tabId != null && !saveCard ? h('button', { class: 'ghost add', type: 'button' }, `+ ${t('addHere')}`) : null;
   const addSlot = h('div', {});

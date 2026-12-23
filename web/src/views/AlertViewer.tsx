@@ -9,7 +9,7 @@ import { Brand, LangSwitch } from './Auth';
 type State =
   | { kind: 'checking' }
   | { kind: 'ready'; info: AlertInfo; busy?: boolean }
-  | { kind: 'done' }
+  | { kind: 'done'; vaultPath?: string }
   | { kind: 'gone' }
   | { kind: 'offline' };
 
@@ -38,7 +38,7 @@ export function AlertViewer() {
     document.title = t('raPageTitle');
     if (!token) return setState({ kind: 'gone' });
     api.alertInfo(token).then(
-      (info) => setState(info.signedOut ? { kind: 'done' } : { kind: 'ready', info }),
+      (info) => setState(info.signedOut ? { kind: 'done', vaultPath: info.vaultPath } : { kind: 'ready', info }),
       (e) => setState(failed(e)),
     );
   }, [token]);
@@ -47,8 +47,8 @@ export function AlertViewer() {
     if (!token || state.kind !== 'ready') return;
     setState({ ...state, busy: true });
     try {
-      await api.alertSignOut(token);
-      setState({ kind: 'done' });
+      const { vaultPath } = await api.alertSignOut(token);
+      setState({ kind: 'done', vaultPath });
     } catch (e) {
       setState(failed(e));
     }
@@ -87,9 +87,11 @@ export function AlertViewer() {
             <Banner tone="warn" icon={<ShieldAlert size={18} />} title={t('raDoneTitle')}>
               {t('raDoneBody')}
             </Banner>
-            <a className="btn btn-primary btn-block" href="/app/">
-              {t('raOpenVault')}
-            </a>
+            {state.vaultPath && (
+              <a className="btn btn-primary btn-block" href={state.vaultPath}>
+                {t('raOpenVault')}
+              </a>
+            )}
           </>
         )}
         {state.kind === 'gone' && <Banner tone="warn">{t('raGone')}</Banner>}

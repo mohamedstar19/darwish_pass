@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "node --test test/api.test.js test/integrations.test.js test/alerts.test.js test/admin.test.js"
+    "test": "node --test test/api.test.js test/integrations.test.js test/alerts.test.js test/admin.test.js test/address.test.js"
   },
   "engines": {
     "node": ">=22.5"

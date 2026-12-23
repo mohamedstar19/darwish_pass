@@ -198,3 +198,6 @@ html[dir=rtl] .chip { border-radius: 9px 4px 4px 9px; }
   .cords { transform: scaleX(0.765); }
   .ring-scene { min-height: 330px; }
 }
+[hidden] { display: none !important; }
+/* Old vault bookmarks land here: keep the section's heading in view under the fixed bar. */
+#open { scroll-margin-top: 10rem; }

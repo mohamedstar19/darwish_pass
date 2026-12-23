@@ -23,9 +23,10 @@ import { decryptBackup, encryptBackup, type BackupFile } from '../crypto/vault-c
 import { estimateStrength } from '../lib/strength';
 import type { ItemData } from '../types';
 import { Banner, Button, Field, IconButton, Modal, Segmented, confirmDialog } from '../components/ui';
-import { StrengthMeter } from '../components/secret';
+import { CopyButton, StrengthMeter } from '../components/secret';
 import { RecoveryKit } from './Auth';
 import { InstallInfo } from '../components/InstallButton';
+import { vaultUrl } from '../lib/address';
 import { SubscriptionCard, WhatsAppCard } from './AccountCards';
 import { isNativeApp } from '../native/autofill';
 import { AutofillCard } from '../native/NativeViews';
@@ -386,6 +387,7 @@ export function SettingsView() {
   const prefs = usePrefs();
   const toast = useUi((s) => s.toast);
   const account = useVault((s) => s.account);
+  const vaultPath = account?.vaultPath;
   const items = useVault((s) => s.items);
   const folders = useVault((s) => s.folders);
   const [modal, setModal] = useState<
@@ -435,6 +437,17 @@ export function SettingsView() {
         </Card>
       )}
 
+      {vaultPath && (
+        <Card title={t('vaultLink')}>
+          <p className="muted">{t('vaultLinkBody')}</p>
+          <div className="vault-link-row">
+            <bdi className="mono vault-link" dir="ltr">
+              {vaultUrl(vaultPath)}
+            </bdi>
+            <CopyButton value={vaultUrl(vaultPath)} />
+          </div>
+        </Card>
+      )}
       <Card title={t('appearance')}>
         <SettingLine label={t('language')}>
           <Segmented

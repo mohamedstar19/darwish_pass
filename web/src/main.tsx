@@ -9,6 +9,7 @@ import '@fontsource/jetbrains-mono/500.css';
 import './styles.css';
 import { App } from './App';
 import { initInstall } from './lib/install';
+import { startWorker } from './lib/address';
 import { isNativeApp } from './native/autofill';
 import { initNativeApp } from './native/app';
 
@@ -22,9 +23,4 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-// The Android app ships its files inside the app, so it needs no service worker.
-if (!native && 'serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).catch(() => undefined);
-  });
-}
+window.addEventListener('load', startWorker);

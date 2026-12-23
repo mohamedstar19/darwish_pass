@@ -62,7 +62,7 @@ let ids = {};
 
 before(async () => {
   gw = await fakeGateway();
-  app = buildApp(loadConfig({ dbFile: ':memory:', secret: 'x', logger: false, webDist: '', siteDir: '', otpUrl: gw.url, otpApiKey: gw.apiKey }));
+  app = buildApp(loadConfig({ dbFile: ':memory:', secret: 'x', logger: false, webDist: '', siteDir: '', vaultPath: 'k7m2x9q4', otpUrl: gw.url, otpApiKey: gw.apiKey }));
   baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
 
   // Bundle the web crypto helpers (to create the account) and the background worker.
@@ -186,6 +186,7 @@ test('sign in from the popup', async () => {
   await call({ type: 'login', serverUrl: baseUrl, email: 'ME@example.test', password: MASTER }, popup);
   const s = await call({ type: 'status' }, popup);
   assert.equal(s.unlocked, true);
+  assert.equal(s.vaultUrl, `${baseUrl}/k7m2x9q4/`, 'the server tells a signed-in account where its vault opens');
   const stored = await chrome.storage.local.get(null);
   assert.equal(JSON.stringify(stored).includes(MASTER), false, 'master password is never stored');
 });

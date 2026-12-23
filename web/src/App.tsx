@@ -8,6 +8,7 @@ import { AuthScreen, OtpScreen, UnlockScreen } from './views/Auth';
 import { Shell } from './views/Shell';
 import { ConfirmHost } from './components/ui';
 import { isNativeApp } from './native/autofill';
+import { settleAt } from './lib/address';
 import { SaveRequestHost } from './native/NativeViews';
 import { MasterPromptHost } from './components/MasterPrompt';
 import { ShareViewer, isShareViewer } from './views/ShareViewer';
@@ -68,6 +69,10 @@ export function App() {
   const [alertView] = useState(isAlertViewer);
   useDocumentPrefs();
   useEffect(boot, []);
+  const vaultPath = useVault((s) => s.account?.vaultPath);
+  useEffect(() => {
+    if (vaultPath && !shareView && !alertView) settleAt(vaultPath);
+  }, [vaultPath, shareView, alertView]);
 
   if (!window.isSecureContext || !globalThis.crypto?.subtle) {
     return (

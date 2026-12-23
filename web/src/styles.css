@@ -2578,3 +2578,12 @@ a {
     padding-inline: 0.35rem;
   }
 }
+
+.vault-link {
+  overflow-wrap: anywhere;
+}
+.vault-link-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}

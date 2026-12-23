@@ -249,7 +249,8 @@ export function buildApp(config) {
   }
 
   function publicUser(u) {
-    return { id: u.id, email: u.email, name: u.name, createdAt: u.created_at, ...(isAdmin(u.id) ? { admin: true } : {}) };
+    // vaultPath: signed-in accounts are the only ones told where the vault opens.
+    return { id: u.id, email: u.email, name: u.name, createdAt: u.created_at, vaultPath: config.vaultPath, ...(isAdmin(u.id) ? { admin: true } : {}) };
   }
 
   // ---------- WhatsApp codes ----------
@@ -561,12 +562,14 @@ export function buildApp(config) {
 
   app.get('/api/alerts/:token', async (req) => {
     const a = liveAlert(req);
+    const signedOut = Boolean(a.used_at) || !q.sessionById.get(a.session_id);
     return {
       kind: a.kind,
       at: a.created_at,
       device: { ar: describeDevice(a.device, 'ar'), en: describeDevice(a.device, 'en') },
       place: { ar: placeText(a.ip, a.country, 'ar'), en: placeText(a.ip, a.country, 'en') },
-      signedOut: Boolean(a.used_at) || !q.sessionById.get(a.session_id),
+      signedOut,
+      ...(signedOut ? { vaultPath: config.vaultPath } : {}),
     };
   });
 
@@ -578,7 +581,8 @@ export function buildApp(config) {
       q.deleteTrusted.run(a.user_id);
       if (!a.used_at) q.useAlert.run(Date.now(), a.token_hash);
     });
-    return { ok: true };
+    // This link was sent to the customer's own WhatsApp, and they need the vault next.
+    return { ok: true, vaultPath: config.vaultPath };
   });
 
   // ---------- authenticated routes ----------
@@ -836,7 +840,11 @@ export function buildApp(config) {
     adminRoutes(scope, { db, isAdmin, dayOf: counter.dayOf, published });
   });
 
-  // ---------- web vault (/app/) and landing site (/) ----------
+  // ---------- web vault and landing site (/) ----------
+  // The vault's page is at config.vaultPath. The files it loads stay under /app/, because pages open
+  // to everybody (/join/, /s/, /r/) load the same ones and mustn't give a secret address away.
+  const { vaultPath } = config;
+  const secret = vaultPath !== '/app/';
   const cacheHeaders = (reply, filePath) => {
     const immutable = filePath.includes(`${path.sep}assets${path.sep}`) || filePath.includes('/assets/');
     reply.header('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
@@ -845,21 +853,43 @@ export function buildApp(config) {
   const hasSite = Boolean(config.siteDir && existsSync(path.join(config.siteDir, 'index.html')));
 
   // @fastify/static v11 passes the Fastify reply to setHeaders.
-  app.register(fastifyStatic, { root: hasWeb ? config.webDist : process.cwd(), prefix: '/app/', serve: hasWeb, index: false, redirect: false, setHeaders: cacheHeaders });
+  app.register(fastifyStatic, { root: hasWeb ? config.webDist : process.cwd(), prefix: '/app/', serve: hasWeb, index: false, redirect: false, setHeaders: cacheHeaders,
+    allowedPath: (file) => !secret || !/index\.html|sw\.js|webmanifest/i.test(decodeURIComponent(file)) });
   if (hasSite) {
     app.register(fastifyStatic, { root: config.siteDir, prefix: '/', decorateReply: false, index: false, redirect: false, setHeaders: cacheHeaders });
   }
-  const appIndex = (reply) => reply.header('Cache-Control', 'no-cache').sendFile('index.html', config.webDist);
+  const appPage = (reply, head = '') =>
+    reply
+      .header('Cache-Control', 'no-cache')
+      .type('text/html; charset=utf-8')
+      .send(readFileSync(path.join(config.webDist, 'index.html'), 'utf8').replace('</head>', () => `${head}</head>`));
+  const vaultPage = (reply) =>
+    appPage(reply.header('X-Robots-Tag', 'noindex, nofollow'), `<meta name="vault-path" content="${vaultPath}" /><link rel="manifest" href="${vaultPath}manifest.webmanifest" />`);
   if (hasWeb) {
-    app.get('/app', (req, reply) => reply.redirect('/app/'));
-    app.get('/app/', (req, reply) => appIndex(reply));
+    app.get(vaultPath.slice(0, -1), (req, reply) => reply.redirect(vaultPath));
+    app.get(vaultPath, (req, reply) => vaultPage(reply));
+    if (secret) {
+      for (const [file, type] of [['sw.js', 'text/javascript'], ['manifest.webmanifest', 'application/manifest+json']]) {
+        app.get(vaultPath + file, (req, reply) =>
+          reply.header('Cache-Control', 'no-store').type(`${type}; charset=utf-8`).send(readFileSync(path.join(config.webDist, file), 'utf8')));
+      }
+      // Bookmarks and installed apps from before: the public site sends a signed-in browser on to the vault.
+      const moved = (req, reply) => reply.header('Cache-Control', 'no-store').redirect('/#open');
+      app.get('/app', moved);
+      app.get('/app/', moved);
+      app.get('/app/sw.js', (req, reply) => reply.header('Cache-Control', 'no-store').type('text/javascript; charset=utf-8').send(RETIRED_WORKER));
+    }
+    // Creating an account. Signing in is only at the vault's address.
+    app.get('/join', (req, reply) => reply.redirect('/join/'));
+    app.get('/join/', (req, reply) => appPage(reply));
     // Secure share links: /s/#<id>.<key> opens the viewer inside the web app.
     app.get('/s', (req, reply) => reply.redirect('/s/'));
-    app.get('/s/', (req, reply) => appIndex(reply));
+    app.get('/s/', (req, reply) => appPage(reply));
     app.get('/r', (req, reply) => reply.redirect('/r/'));
-    app.get('/r/', (req, reply) => appIndex(reply));
+    app.get('/r/', (req, reply) => appPage(reply));
   }
-  const siteHtml = hasSite ? versionedPage(config.siteDir) : null;
+  // With a secret address, the "Open your vault" buttons stay hidden until site.js finds a signed-in account.
+  const siteHtml = hasSite ? versionedPage(config.siteDir).replaceAll('data-vault href="/app/"', secret ? 'data-vault hidden' : 'data-vault href="/app/"') : null;
   // Download links go through /get/<file>, which counts and then sends the browser to the file. The
   // files themselves come from Cloudflare's cache most of the time, so they can't be counted here.
   // Links to an older version, or to the fixed names used at first, get the current file.
@@ -874,23 +904,28 @@ export function buildApp(config) {
   });
   app.get('/', (req, reply) => {
     if (siteHtml) return reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(siteHtml);
-    if (hasWeb) return reply.redirect('/app/');
+    if (hasWeb && !secret) return reply.redirect(vaultPath);
     return reply.status(404).send({ error: 'not_found' });
   });
 
-  // Unknown API routes get JSON 404; /app/* falls back to the single-page app; anything else goes home.
+  // Unknown API routes get JSON 404; addresses under the vault's open the vault; anything else goes home.
   app.setNotFoundHandler((req, reply) => {
     const url = req.url.split('?')[0];
     const isApi = url === '/api' || url.startsWith('/api/');
     if (!isApi && req.method === 'GET') {
-      if (hasWeb && url.startsWith('/app/')) return appIndex(reply);
-      if (hasSite || hasWeb) return reply.redirect('/');
+      if (hasWeb && url.startsWith(vaultPath)) return vaultPage(reply);
+      if (hasSite || (hasWeb && !secret)) return reply.redirect('/');
     }
     return reply.status(404).send({ error: 'not_found' });
   });
 
   return app;
 }
+
+/** Replaces the offline worker of vaults installed at /app/, which would keep an old copy there. */
+const RETIRED_WORKER = `self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.registration.unregister()));
+`;
 
 const fingerprint = (file) => createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 10);
 

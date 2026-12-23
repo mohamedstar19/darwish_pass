@@ -25,6 +25,7 @@ const config = loadConfig({
   secret: 'demo-only',
   logger: false,
   adminIds: [],
+  vaultPath: process.env.VAULT_PATH ?? 'demo-k7m2x9',
   otpUrl: gw.url,
   otpApiKey: gw.apiKey,
   licensorUrl: lic.url,
@@ -53,7 +54,7 @@ const actions = {
   '/requests': () => JSON.stringify(lic.state.requests),
 };
 createServer((req, res) => res.end(String(actions[req.url]?.() ?? 'unknown'))).listen(port + 1, '127.0.0.1');
-console.log(`Demo: http://localhost:${port}/app/  (control: http://127.0.0.1:${port + 1}/code)`);
+console.log(`Demo: http://localhost:${port}${config.vaultPath}  (control: http://127.0.0.1:${port + 1}/code)`);
 console.log('Licence key that works: DEMO-1234-5678');
 
 /** Made-up customers in every state, and a month of downloads. Nobody can sign in to these accounts. */

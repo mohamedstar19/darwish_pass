@@ -5,6 +5,16 @@ import { fileURLToPath } from 'node:url';
 
 const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+/** Words the site already uses as addresses. */
+const TAKEN = new Set(['api', 'join', 's', 'r', 'get', 'downloads', 'fonts']);
+
+function vaultAddress(word) {
+  const w = word.trim().replace(/^\/+|\/+$/g, '');
+  if (!w) return '/app/';
+  if (!/^[A-Za-z0-9_-]+$/.test(w) || TAKEN.has(w)) throw new Error('VAULT_PATH: use letters, digits, - and _ only, and not a word the site uses itself');
+  return `/${w}/`;
+}
+
 /**
  * Runtime configuration. Everything can be set through environment variables;
  * tests pass overrides directly.
@@ -36,7 +46,10 @@ export function loadConfig(overrides = {}) {
     registration: overrides.registration ?? process.env.REGISTRATION ?? 'open',
     // Behind Cloudflare / nginx: read the client IP from CF-Connecting-IP / X-Forwarded-For.
     trustProxy: overrides.trustProxy ?? process.env.TRUST_PROXY === 'true',
-    // The web vault (built React app), served under /app/.
+    // Where the vault opens: /app/, or a word nobody can guess. With one set, the public site doesn't
+    // link to the vault, /app/ leads to the public site, and only signed-in accounts are told the address.
+    vaultPath: vaultAddress(overrides.vaultPath ?? process.env.VAULT_PATH ?? ''),
+    // The web vault (built React app).
     webDist: overrides.webDist ?? process.env.WEB_DIST ?? path.join(serverRoot, '..', 'web', 'dist'),
     // The public landing site, served at /.
     siteDir: overrides.siteDir ?? process.env.SITE_DIR ?? path.join(serverRoot, '..', 'site'),

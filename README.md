@@ -14,7 +14,7 @@ A self-hosted password manager: a web app that installs as a phone app (PWA), pl
 
 | Folder | What it is |
 | --- | --- |
-| `server/` | Node + Fastify API with SQLite (`node:sqlite`). It stores only encrypted records, and serves the landing site at `/` and the web app at `/app/`. |
+| `server/` | Node + Fastify API with SQLite (`node:sqlite`). It stores only encrypted records, and serves the landing site at `/`, sign-up at `/join/` and the vault at `/app/` or at a secret address (`VAULT_PATH`). |
 | `site/` | The public landing page (Arabic and English). `site/build.mjs` copies fonts and icons and packs the extension zip. |
 | `web/` | React app (PWA): vault, editor, generator, security report, import/export, settings. |
 | `extension/` | Chrome/Edge extension (Manifest V3): fills in passwords, saves them, generates passwords. |
@@ -73,7 +73,7 @@ npm test
 npm run build
 ```
 
-`npm run build` writes `web/dist` (the vault, served at `/app/`), `extension/dist`, and the generated files in `site/` (fonts, icons, the extension zip). Downloads carry their version: `node site/build.mjs` packs the extension as `downloads/darwish-pass-extension-<version>.zip` (the folder inside keeps one name, so Chrome keeps the same extension) and publishes the newest `mobile/out/DarwishPass-<version>-…apk` as `downloads/DarwishPass-<version>.apk`. The landing page shows each version next to its download button, and the old fixed addresses (`darwish-pass.apk`, `darwish-pass-extension.zip`) redirect to the current files. The buttons go through `/get/<file>`, which adds one to that day's count and sends the browser on to the file; a repeated click, a crawler or a link preview isn't counted, and nothing about who downloaded is kept.
+`npm run build` writes `web/dist` (the vault; its files are served under `/app/`), `extension/dist`, and the generated files in `site/` (fonts, icons, the extension zip). Downloads carry their version: `node site/build.mjs` packs the extension as `downloads/darwish-pass-extension-<version>.zip` (the folder inside keeps one name, so Chrome keeps the same extension) and publishes the newest `mobile/out/DarwishPass-<version>-…apk` as `downloads/DarwishPass-<version>.apk`. The landing page shows each version next to its download button, and the old fixed addresses (`darwish-pass.apk`, `darwish-pass-extension.zip`) redirect to the current files. The buttons go through `/get/<file>`, which adds one to that day's count and sends the browser on to the file; a repeated click, a crawler or a link preview isn't counted, and nothing about who downloaded is kept.
 
 `extension/test/browser-check.mjs` loads the built extension into a real Chromium or Edge and signs in from its popup against a server with a made-up account (the comment at its top says how to run it). Run it after changing the manifest or the crypto: browser rules such as the extension's Content Security Policy only show up there.
 
@@ -145,8 +145,16 @@ It runs under PM2 on a Linux server, published through a Cloudflare Tunnel (or a
    ```
 
 4. In the Cloudflare dashboard, go to Networking → Tunnels → your tunnel → Routes → Published application. Add `pass.darwish-tech.com` → `http://localhost:3060`. Point it at the app's own port, not at another web server on port 80.
-5. Open `https://pass.darwish-tech.com/app/` and create your account. Save the recovery kit somewhere safe.
-6. Close sign-ups: set `REGISTRATION: 'closed'` in `ecosystem.config.cjs`, then:
+5. Give the vault an address nobody can guess. Make a word and put it in `.env` next to `ecosystem.config.cjs` (never in git), then restart:
+
+   ```bash
+   echo "VAULT_PATH=$(node -p "require('crypto').randomBytes(16).toString('hex')")" >> .env
+   pm2 restart ecosystem.config.cjs --only darwish-pass --update-env
+   ```
+
+   The vault then opens only at `https://pass.darwish-tech.com/<word>/`. The public site doesn't link to it, `/app/` leads to the public site, and the server tells the address only to signed-in accounts: in Settings, in the recovery kit, in the extension's **Open vault** link, and as a button on the public site in a browser that is signed in. New customers sign up at `/join/` or in the Android app. To change the address, change the word and restart: signed-in devices pick up the new one by themselves. Treat this as a curtain, not a lock: the apps need the API to stay reachable, so the master password and the WhatsApp code are what keep people out. Without `VAULT_PATH` the vault is at `/app/`.
+6. Create your account at `/join/`. Save the recovery kit somewhere safe.
+7. Close sign-ups: set `REGISTRATION: 'closed'` in `ecosystem.config.cjs`, then:
 
    ```bash
    pm2 restart darwish-pass --update-env
@@ -165,7 +173,7 @@ WhatsApp sign-in alerts link to `PUBLIC_URL` (set in `ecosystem.config.cjs`) and
 
 Data lives in `server/data/`: `vault.db` holds encrypted records, and `server-secret` holds a random key used to hide whether an email has an account. Back up the whole folder, for example to a NAS.
 
-On a phone, open `/app/` and tap **Install app** (Android, or Chrome/Edge on desktop). On iPhone, tap Share, then **Add to Home Screen**.
+On a phone, open the vault's address and tap **Install app** (Android, or Chrome/Edge on desktop). On iPhone, tap Share, then **Add to Home Screen**.
 
 **Updating the live copy:** run `npm run build` locally, then copy `server/`, `web/dist/`, `site/` and the root files to `~/darwish-pass` on the server (never `server/data/`), and run `pm2 restart darwish-pass`.
 
