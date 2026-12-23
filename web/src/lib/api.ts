@@ -17,6 +17,8 @@ export interface PublicUser {
   email: string;
   name: string;
   createdAt: number;
+  /** The owner's account: sees the dashboard. */
+  admin?: boolean;
 }
 
 export interface AuthResponse {
@@ -79,6 +81,37 @@ export interface SessionInfo {
   ip: string;
   createdAt: number;
   lastSeen: number;
+}
+
+/** A customer as the owner's dashboard shows them. Nothing here comes from inside the vault. */
+export interface AdminCustomer {
+  id: string;
+  email: string;
+  name: string;
+  phone: string | null;
+  otp: boolean;
+  createdAt: number;
+  lastSeen: number | null;
+  entries: number;
+  devices: number;
+  subscription: { state: Subscription['state']; until: number | null; hasKey: boolean };
+  request: Subscription['request'];
+}
+
+export interface AdminDevice {
+  device: { ar: string; en: string };
+  createdAt: number;
+  lastSeen: number;
+}
+
+export interface AdminOverview {
+  now: number;
+  customers: AdminCustomer[];
+  downloads: {
+    /** First day with a counted download, YYYY-MM-DD. */
+    since: string | null;
+    apps: { name: 'android' | 'extension'; current: string | null; today: number; week: number; month: number; total: number; versions: { version: string; n: number }[] }[];
+  };
 }
 
 export interface ShareRow {
@@ -190,6 +223,8 @@ export const api = {
   peekShare: (id: string) => call<{ expiresAt: number; viewsLeft: number }>('GET', `/api/shares/${encodeURIComponent(id)}`),
   openShare: (id: string) => call<{ data: string; expiresAt: number; viewsLeft: number }>('POST', `/api/shares/${encodeURIComponent(id)}/open`),
   sessions: () => call<{ current: string; sessions: SessionInfo[] }>('GET', '/api/sessions'),
+  adminOverview: () => call<AdminOverview>('GET', '/api/admin/overview'),
+  adminDevices: (id: string) => call<{ devices: AdminDevice[] }>('GET', `/api/admin/customers/${encodeURIComponent(id)}/devices`),
   revokeSession: (id: string) => call<{ ok: boolean }>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
 };
 

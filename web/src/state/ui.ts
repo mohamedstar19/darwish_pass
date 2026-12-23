@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { ItemType } from '../types';
 
-export type View = 'vault' | 'generator' | 'security' | 'settings';
+export type View = 'vault' | 'generator' | 'security' | 'settings' | 'admin';
 export type Filter =
   | { kind: 'all' }
   | { kind: 'favorites' }

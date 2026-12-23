@@ -40,6 +40,8 @@ export interface Account {
   token: string;
   kdf: KdfParams;
   protectedKey: string;
+  /** Only decides whether the dashboard is offered; the server checks every request itself. */
+  admin?: boolean;
 }
 
 export class AppError extends Error {
@@ -163,6 +165,7 @@ function accountFromAuth(res: AuthResponse): Account {
     token: res.token,
     kdf: res.kdf,
     protectedKey: res.protectedKey,
+    admin: res.user.admin,
   };
 }
 
@@ -410,8 +413,8 @@ export async function sync() {
     }
     if (!res) return;
     const acc = get().account;
-    if (acc && (acc.protectedKey !== res.protectedKey || JSON.stringify(acc.kdf) !== JSON.stringify(res.kdf) || acc.name !== res.user.name)) {
-      persistAccount({ ...acc, protectedKey: res.protectedKey, kdf: res.kdf, name: res.user.name });
+    if (acc && (acc.protectedKey !== res.protectedKey || JSON.stringify(acc.kdf) !== JSON.stringify(res.kdf) || acc.name !== res.user.name || acc.admin !== res.user.admin)) {
+      persistAccount({ ...acc, protectedKey: res.protectedKey, kdf: res.kdf, name: res.user.name, admin: res.user.admin });
     }
     rawRecords = res.records;
     set({ otp: res.otp ?? null, subscription: res.subscription ?? null });

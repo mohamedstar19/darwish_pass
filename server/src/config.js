@@ -54,6 +54,9 @@ export function loadConfig(overrides = {}) {
     appOrigins: overrides.appOrigins ?? (process.env.APP_ORIGINS ?? 'https://localhost').split(',').map((s) => s.trim()).filter(Boolean),
     // The vault's public address, for links in WhatsApp alerts. Empty: taken from the request.
     publicUrl: (overrides.publicUrl ?? process.env.PUBLIC_URL ?? '').replace(/\/+$/, ''),
+    // Accounts that see the owner's dashboard. Ids, not e-mails: an e-mail could be registered by
+    // somebody else once its account is deleted.
+    adminIds: overrides.adminIds ?? (process.env.ADMIN_USER_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     // Times in WhatsApp alerts are written in this time zone.
     timeZone: overrides.timeZone ?? process.env.TIME_ZONE ?? 'Africa/Cairo',
     logger: overrides.logger ?? process.env.LOG_LEVEL ?? 'info',

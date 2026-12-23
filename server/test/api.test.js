@@ -211,11 +211,11 @@ test('the Android and extension downloads carry their version: in the file name 
   const app = makeApp({ siteDir: dir });
   t.after(() => app.close());
   const page = await app.inject({ method: 'GET', url: '/' });
-  assert.match(page.body, /href="\/downloads\/DarwishPass-0\.2\.7\.apk\?v=[0-9a-f]{10}"/);
+  assert.match(page.body, /href="\/get\/DarwishPass-0\.2\.7\.apk"/);
   assert.match(page.body, /<span class="ver" dir="ltr">v0\.2\.7<\/span><\/a>/);
   const old = await app.inject({ method: 'GET', url: '/downloads/darwish-pass.apk' });
   assert.equal(old.statusCode, 302);
-  assert.equal(old.headers.location, '/downloads/DarwishPass-0.2.7.apk');
+  assert.match(old.headers.location, /^\/downloads\/DarwishPass-0\.2\.7\.apk\?v=[0-9a-f]{10}$/);
   assert.equal((await app.inject({ method: 'GET', url: '/downloads/DarwishPass-0.2.7.apk' })).body, 'apk');
   assert.ok(page.body.includes('href="/downloads/darwish-pass-extension.zip"'), 'extension not published yet: link left as it is');
 
@@ -224,12 +224,12 @@ test('the Android and extension downloads carry their version: in the file name 
   const app2 = makeApp({ siteDir: dir });
   t.after(() => app2.close());
   const page2 = await app2.inject({ method: 'GET', url: '/' });
-  assert.match(page2.body, /href="\/downloads\/darwish-pass-extension-0\.1\.6\.zip\?v=[0-9a-f]{10}"/);
+  assert.match(page2.body, /href="\/get\/darwish-pass-extension-0\.1\.6\.zip"/);
   assert.match(page2.body, /extension<\/span><span class="ver" dir="ltr">v0\.1\.6<\/span><\/a>/);
   assert.match(page2.body, /Android<\/span><span class="ver" dir="ltr">v0\.2\.7<\/span><\/a>/);
   const oldZip = await app2.inject({ method: 'GET', url: '/downloads/darwish-pass-extension.zip' });
   assert.equal(oldZip.statusCode, 302);
-  assert.equal(oldZip.headers.location, '/downloads/darwish-pass-extension-0.1.6.zip');
+  assert.match(oldZip.headers.location, /^\/downloads\/darwish-pass-extension-0\.1\.6\.zip\?v=[0-9a-f]{10}$/);
 });
 
 test('the landing page links its stylesheet with a fingerprint, so caches never mix old CSS with a new page', async (t) => {

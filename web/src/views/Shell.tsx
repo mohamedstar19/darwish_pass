@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Building2,
   CloudOff,
   Folder,
   KeyRound,
   Layers,
+  LayoutDashboard,
   LockKeyhole,
   Plus,
   Search,
@@ -12,6 +13,7 @@ import {
   ShieldCheck,
   Star,
   Trash2,
+  Users,
   WandSparkles,
   X,
 } from 'lucide-react';
@@ -31,6 +33,9 @@ import { RecoveryKit } from './Auth';
 import { daysLeft } from './AccountCards';
 import { CompanyIcon, TYPE_ICON } from './itemMeta';
 import { companyFromKey, companyName, topCompanies } from '../lib/companies';
+
+// Only the owner opens it, so nobody else downloads it.
+const AdminView = lazy(() => import('./AdminView'));
 
 const sameFilter = (a: Filter, b: Filter) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -175,6 +180,7 @@ function Sidebar() {
           <NavPage view="security" icon={<ShieldCheck size={18} />} label={t('security')} />
           <NavFilter filter={{ kind: 'trash' }} icon={<Trash2 size={18} />} label={t('trash')} count={counts.trash} />
           <NavPage view="settings" icon={<Settings size={18} />} label={t('settings')} />
+          {account?.admin && <NavPage view="admin" icon={<LayoutDashboard size={18} />} label={t('dashboard')} />}
         </div>
       </nav>
       <div className="side-foot">
@@ -196,11 +202,13 @@ function Sidebar() {
 function BottomNav() {
   const t = useT();
   const { view, setView, filter, setFilter } = useUi();
+  const admin = useVault((s) => s.account?.admin);
   const tabs: { view: View; icon: ReactNode; label: string }[] = [
     { view: 'vault', icon: <Layers size={20} />, label: t('vault') },
     { view: 'generator', icon: <WandSparkles size={20} />, label: t('generator') },
     { view: 'security', icon: <ShieldCheck size={20} />, label: t('security') },
     { view: 'settings', icon: <Settings size={20} />, label: t('settings') },
+    ...(admin ? [{ view: 'admin' as View, icon: <Users size={20} />, label: t('admCustomers') }] : []),
   ];
   return (
     <nav className="bottom-nav" aria-label={t('vault')}>
@@ -384,6 +392,11 @@ export function Shell() {
         {view === 'generator' && <GeneratorView />}
         {view === 'security' && <SecurityView />}
         {view === 'settings' && <SettingsView />}
+        {view === 'admin' && (
+          <Suspense fallback={null}>
+            <AdminView />
+          </Suspense>
+        )}
       </main>
       <BottomNav />
       {editor && <ItemEditor key={editor.id ?? `new-${editor.type}`} />}

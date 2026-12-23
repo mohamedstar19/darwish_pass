@@ -4,6 +4,7 @@ import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { createHash, createHmac } from 'node:crypto';
 import { openDb, tx } from './db.js';
+import { adminRoutes, downloadCounter } from './admin.js';
 import { alertMessage, describeDevice, placeText, testMessage } from './alerts.js';
 import { licensorClient, normalizePhone, otpClient, phoneHint } from './integrations.js';
 import {
@@ -45,6 +46,7 @@ export function buildApp(config) {
     db.close();
   });
 
+  const isAdmin = (userId) => config.adminIds.includes(userId);
   const clientIp = (req) => (config.trustProxy && req.headers['cf-connecting-ip']) || req.ip || '';
 
   function limit(req, name, max, windowMs, extra = '') {
@@ -247,7 +249,7 @@ export function buildApp(config) {
   }
 
   function publicUser(u) {
-    return { id: u.id, email: u.email, name: u.name, createdAt: u.created_at };
+    return { id: u.id, email: u.email, name: u.name, createdAt: u.created_at, ...(isAdmin(u.id) ? { admin: true } : {}) };
   }
 
   // ---------- WhatsApp codes ----------
@@ -826,6 +828,14 @@ export function buildApp(config) {
     });
   });
 
+  // ---------- the owner's dashboard, and counting downloads for it ----------
+  const published = config.siteDir ? publishedDownloads(config.siteDir) : [];
+  const counter = downloadCounter(db, { timeZone: config.timeZone, limiter });
+  app.register(async (scope) => {
+    scope.addHook('preHandler', requireAuth);
+    adminRoutes(scope, { db, isAdmin, dayOf: counter.dayOf, published });
+  });
+
   // ---------- web vault (/app/) and landing site (/) ----------
   const cacheHeaders = (reply, filePath) => {
     const immutable = filePath.includes(`${path.sep}assets${path.sep}`) || filePath.includes('/assets/');
@@ -850,10 +860,18 @@ export function buildApp(config) {
     app.get('/r/', (req, reply) => appIndex(reply));
   }
   const siteHtml = hasSite ? versionedPage(config.siteDir) : null;
-  // The downloads used to have fixed names; old links get the current versioned file.
-  for (const d of hasSite ? publishedDownloads(config.siteDir) : []) {
-    app.get(`/downloads/${d.legacy}`, (req, reply) => reply.redirect(`/downloads/${d.file}`));
-  }
+  // Download links go through /get/<file>, which counts and then sends the browser to the file. The
+  // files themselves come from Cloudflare's cache most of the time, so they can't be counted here.
+  // Links to an older version, or to the fixed names used at first, get the current file.
+  const download = (d) => (req, reply) => {
+    counter.count(req, clientIp(req), d);
+    return reply.header('Cache-Control', 'no-store').redirect(`/downloads/${d.file}?v=${d.hash}`);
+  };
+  for (const d of published) app.get(`/downloads/${d.legacy}`, download(d));
+  app.get('/get/:file', (req, reply) => {
+    const d = published.find((p) => p.legacy === req.params.file || p.pattern.test(req.params.file));
+    return d ? download(d)(req, reply) : reply.redirect('/');
+  });
   app.get('/', (req, reply) => {
     if (siteHtml) return reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(siteHtml);
     if (hasWeb) return reply.redirect('/app/');
@@ -874,20 +892,23 @@ export function buildApp(config) {
   return app;
 }
 
+const fingerprint = (file) => createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 10);
+
 /** What site/build.mjs publishes, each with its old fixed name and the marker for its version. */
 const DOWNLOADS = [
   { name: 'android', legacy: 'darwish-pass.apk', file: /^DarwishPass-\d+\.\d+\.\d+\.apk$/ },
   { name: 'extension', legacy: 'darwish-pass-extension.zip', file: /^darwish-pass-extension-\d+\.\d+\.\d+\.zip$/ },
 ];
 
-/** The published downloads ({ name, legacy, version, file }) from site/downloads/<name>.json. */
+/** The published downloads, from site/downloads/<name>.json. `hash` is the file's fingerprint. */
 export function publishedDownloads(siteDir) {
   const found = [];
   for (const d of DOWNLOADS) {
     try {
       const a = JSON.parse(readFileSync(path.join(siteDir, 'downloads', `${d.name}.json`), 'utf8'));
       const ok = /^\d+\.\d+\.\d+$/.test(a.version) && d.file.test(a.file) && a.file.includes(a.version);
-      if (ok && existsSync(path.join(siteDir, 'downloads', a.file))) found.push({ name: d.name, legacy: d.legacy, version: a.version, file: a.file });
+      const full = path.join(siteDir, 'downloads', a.file);
+      if (ok && existsSync(full)) found.push({ name: d.name, legacy: d.legacy, pattern: d.file, version: a.version, file: a.file, hash: fingerprint(full) });
     } catch {
       /* not published */
     }
@@ -906,13 +927,12 @@ export function versionedPage(siteDir) {
   // Each download: its versioned file, with the version next to its button.
   for (const d of publishedDownloads(siteDir)) {
     html = html
-      .replaceAll(`href="/downloads/${d.legacy}"`, `href="/downloads/${d.file}"`)
+      .replaceAll(`href="/downloads/${d.legacy}"`, `href="/get/${d.file}"`)
       .replaceAll(`<!--${d.name}-version-->`, `<span class="ver" dir="ltr">v${d.version}</span>`);
   }
   return html.replace(/(href|src)="(\/[\w./-]+\.(?:css|js|zip|apk|png|svg|ico))"/g, (whole, attr, file) => {
     const full = path.join(siteDir, ...file.split('/').filter(Boolean));
     if (!existsSync(full)) return whole;
-    const v = createHash('sha256').update(readFileSync(full)).digest('hex').slice(0, 10);
-    return `${attr}="${file}?v=${v}"`;
+    return `${attr}="${file}?v=${fingerprint(full)}"`;
   });
 }

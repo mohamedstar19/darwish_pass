@@ -34,6 +34,7 @@ Features:
 - Import from Google Password Manager, Bitwarden, LastPass, Firefox or any CSV. Routers and other devices (IP addresses, local names, makers' setup addresses such as tplinkwifi.net) go under Devices & routers; entries imported as website accounts before this get a one-tap move. Export to CSV or to an encrypted backup file.
 - WhatsApp sign-in alerts: with a confirmed WhatsApp number, every sign-in, master-password reset and master-password change sends a message to that number. It says which device it was (computer or phone, system, browser or app), when and from which IP and country, with a "not you?" link that signs that device out and makes remembered devices ask for the WhatsApp code again. The device is described only from known system and browser names, so nothing a client sends reaches the message as text. On by default, with a switch in Settings and a **Send a test message** button (3 an hour). Opening the vault on a device that is already signed in happens on the device and sends nothing. Messages go through darwish-otp's `POST /v1/messages/send`, which must be allowed for the client in its dashboard; if it isn't, sign-in still works and no message is sent.
 - Subscriptions through your licence server (licensor): every new account gets a 14-day free trial and files an activation request there, with the customer's name and e-mail and the trial's end date, so each new customer shows in licensor's activation requests with its new-request alert. Approve the request there with a duration and the account switches to that licence on its own, with no key to type; the customer sees the request number in Settings meanwhile. A rejected request leaves the trial running. If licensor is busy or down, the request is sent at the next check, and nobody is locked out by an outage. A licence key typed in Settings still works too.
+- Owner's dashboard: the accounts listed in `ADMIN_USER_IDS` see a **Dashboard** page in the vault with every customer (name, e-mail, WhatsApp number, subscription, number of entries, signed-in devices, joined, last active), search and filters, and how many times the Android app and the extension were downloaded, per version. It is view only, the server checks the account on every request, and it can't show anything from inside a vault: the server holds that only encrypted.
 - Auto-lock, clipboard auto-clear, trash with a 30-day restore, a list of signed-in devices that you can revoke one by one, and a recovery code.
 - Works offline from an encrypted local copy.
 
@@ -72,7 +73,7 @@ npm test
 npm run build
 ```
 
-`npm run build` writes `web/dist` (the vault, served at `/app/`), `extension/dist`, and the generated files in `site/` (fonts, icons, the extension zip). Downloads carry their version: `node site/build.mjs` packs the extension as `downloads/darwish-pass-extension-<version>.zip` (the folder inside keeps one name, so Chrome keeps the same extension) and publishes the newest `mobile/out/DarwishPass-<version>-…apk` as `downloads/DarwishPass-<version>.apk`. The landing page shows each version next to its download button, and the old fixed addresses (`darwish-pass.apk`, `darwish-pass-extension.zip`) redirect to the current files.
+`npm run build` writes `web/dist` (the vault, served at `/app/`), `extension/dist`, and the generated files in `site/` (fonts, icons, the extension zip). Downloads carry their version: `node site/build.mjs` packs the extension as `downloads/darwish-pass-extension-<version>.zip` (the folder inside keeps one name, so Chrome keeps the same extension) and publishes the newest `mobile/out/DarwishPass-<version>-…apk` as `downloads/DarwishPass-<version>.apk`. The landing page shows each version next to its download button, and the old fixed addresses (`darwish-pass.apk`, `darwish-pass-extension.zip`) redirect to the current files. The buttons go through `/get/<file>`, which adds one to that day's count and sends the browser on to the file; a repeated click, a crawler or a link preview isn't counted, and nothing about who downloaded is kept.
 
 `extension/test/browser-check.mjs` loads the built extension into a real Chromium or Edge and signs in from its popup against a server with a made-up account (the comment at its top says how to run it). Run it after changing the manifest or the crypto: browser rules such as the extension's Content Security Policy only show up there.
 
@@ -153,6 +154,12 @@ It runs under PM2 on a Linux server, published through a Cloudflare Tunnel (or a
    ```
 
 If the new subdomain does not resolve from the LAN right away, test it with `curl --resolve pass.darwish-tech.com:443:<IP from 8.8.8.8> https://pass.darwish-tech.com/api/health` before you assume the route is broken.
+
+To see the owner's dashboard, put your account's id in `.env` next to `ecosystem.config.cjs` as `ADMIN_USER_IDS=<id>` (several are separated by commas) and restart. It is the account's id and not its e-mail, so nobody gets the dashboard by registering an address you once used. To find it, run this in the project's folder:
+
+```bash
+node -e "const {DatabaseSync}=require('node:sqlite');console.table(new DatabaseSync('server/data/vault.db',{readOnly:true}).prepare('SELECT id, email FROM users').all())"
+```
 
 WhatsApp sign-in alerts link to `PUBLIC_URL` (set in `ecosystem.config.cjs`) and show the time in `TIME_ZONE` (default `Africa/Cairo`).
 

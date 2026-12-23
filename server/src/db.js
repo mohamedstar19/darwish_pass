@@ -77,6 +77,15 @@ CREATE TABLE IF NOT EXISTS login_alerts (
   used_at     INTEGER
 );
 CREATE INDEX IF NOT EXISTS login_alerts_user ON login_alerts(user_id);
+
+-- How many times each app was downloaded, per day and version. No addresses, nobody's identity.
+CREATE TABLE IF NOT EXISTS downloads (
+  day      TEXT NOT NULL,       -- YYYY-MM-DD in the server's display time zone
+  name     TEXT NOT NULL,       -- android | extension
+  version  TEXT NOT NULL,
+  n        INTEGER NOT NULL,
+  PRIMARY KEY (day, name, version)
+);
 `;
 
 // Columns added after the first release; added in place on older databases.
