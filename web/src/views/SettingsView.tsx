@@ -26,6 +26,7 @@ import { Banner, Button, Field, IconButton, Modal, Segmented, confirmDialog } fr
 import { CopyButton, StrengthMeter } from '../components/secret';
 import { RecoveryKit } from './Auth';
 import { InstallInfo } from '../components/InstallButton';
+import { PrivacyLink } from '../components/PrivacyLink';
 import { vaultUrl } from '../lib/address';
 import { SubscriptionCard, WhatsAppCard } from './AccountCards';
 import { isNativeApp } from '../native/autofill';
@@ -557,7 +558,9 @@ export function SettingsView() {
         </div>
       </Card>
 
-      <p className="muted about">{t('about')}</p>
+      <p className="muted about">
+        {t('about')} <PrivacyLink />
+      </p>
 
       {modal?.kind === 'master' && <ChangeMasterModal onClose={close} />}
       {modal?.kind === 'recovery' && <NewRecoveryCode onClose={close} />}

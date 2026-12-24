@@ -7,14 +7,10 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
-// Release signing key: mobile/android/keystore.properties, which you create (never commit it).
-//   storeFile=C:/keys/darwish-pass.jks
-//   storePassword=...
-//   keyAlias=darwish-pass
-//   keyPassword=...
-def keystorePropsFile = rootProject.file("keystore.properties")
-def keystoreProps = new Properties()
-if (keystorePropsFile.exists()) keystorePropsFile.withInputStream { keystoreProps.load(it) }
+// Google Play's upload key, used only with -Pplay (mobile/scripts/build-play.ps1). You create it with
+// make-play-key.ps1; its password stays in your Windows environment. The site's APK is signed apart
+// (apksigner, with the key it always had), so phones that have it keep updating in place.
+def playSigning = project.hasProperty('play')
 
 android {
     namespace = "com.darwishtech.pass"
@@ -22,8 +18,8 @@ android {
     defaultConfig {
         applicationId "com.darwishtech.pass"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 14
-        versionName "0.2.13"
+        versionCode 15
+        versionName "0.2.14"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -32,18 +28,18 @@ android {
         }
     }
     signingConfigs {
-        release {
-            if (keystorePropsFile.exists()) {
-                storeFile file(keystoreProps['storeFile'])
-                storePassword keystoreProps['storePassword']
-                keyAlias keystoreProps['keyAlias']
-                keyPassword keystoreProps['keyPassword']
+        play {
+            if (playSigning) {
+                storeFile rootProject.file('../keys/darwish-pass-play.jks')
+                storePassword System.getenv('DPASS_KEY_PASS')
+                keyAlias 'darwish-pass'
+                keyPassword System.getenv('DPASS_KEY_PASS')
             }
         }
     }
     buildTypes {
         release {
-            if (keystorePropsFile.exists()) signingConfig signingConfigs.release
+            if (playSigning) signingConfig signingConfigs.play
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

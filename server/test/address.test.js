@@ -55,6 +55,19 @@ test('the privacy policy opens for everybody, in both languages, without the vau
   assert.match((await app.inject('/')).body, /href="\/privacy"/);
 });
 
+test('how to delete an account opens for everybody, in both languages, without the vault’s address', async (t) => {
+  const siteDir = path.join(import.meta.dirname, '../../site');
+  const app = buildApp(loadConfig({ dbFile: ':memory:', secret: 'test-secret', logger: false, webDist: '', siteDir, vaultPath: WORD }));
+  t.after(() => app.close());
+  const r = await app.inject('/delete-account');
+  assert.equal(r.statusCode, 200);
+  for (const s of ['حذف حساب درويش باس', 'Delete your Darwish Pass account', 'info@darwish-tech.com']) assert.ok(r.body.includes(s), s);
+  assert.ok(!r.body.includes(WORD));
+  assert.equal((await app.inject('/delete-account/')).headers.location, '/delete-account');
+  assert.match((await app.inject('/privacy')).body, /href="\/delete-account"/);
+  assert.throws(() => loadConfig({ dbFile: ':memory:', vaultPath: 'delete-account' }));
+});
+
 test('with a secret address, the vault opens there and nowhere else', async (t) => {
   const get = start(t, WORD);
   const vault = await get(`/${WORD}/`);

@@ -5,6 +5,7 @@ import { usePrefs } from '../state/prefs';
 import { useUi } from '../state/ui';
 import { AppError, activateLicense, confirmPhone, disableOtp, refreshSubscription, sendTestAlert, setLoginAlerts, startPhoneSetup, useVault } from '../state/vault';
 import { Banner, Button, Field, Modal, Toggle } from '../components/ui';
+import { isNativeApp } from '../native/autofill';
 
 const errKey = (e: unknown) => `err_${e instanceof AppError ? e.code : 'generic'}` as TKey;
 const DAY = 86_400_000;
@@ -283,7 +284,8 @@ export function SubscriptionCard() {
             {error.detail ? ` (${error.detail})` : ''}
           </Banner>
         )}
-        {sub.subscribeUrl && sub.state !== 'active' && (
+        {/* Google Play allows no link to a way of paying outside it. */}
+        {sub.subscribeUrl && sub.state !== 'active' && !isNativeApp() && (
           <a className="link" href={sub.subscribeUrl} target="_blank" rel="noopener noreferrer">
             {t('subGet')}
           </a>

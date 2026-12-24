@@ -943,10 +943,12 @@ export function buildApp(config) {
     return reply.status(404).send({ error: 'not_found' });
   });
 
-  const privacyHtml = hasSite && existsSync(path.join(config.siteDir, 'privacy.html')) ? versionedPage(config.siteDir, 'privacy.html') : null;
-  if (privacyHtml) {
-    app.get('/privacy', (req, reply) => reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(privacyHtml));
-    app.get('/privacy/', (req, reply) => reply.redirect('/privacy'));
+  // The stores link to these two: the privacy policy, and how to delete an account without the app.
+  for (const page of ['privacy', 'delete-account']) {
+    if (!hasSite || !existsSync(path.join(config.siteDir, `${page}.html`))) continue;
+    const html = versionedPage(config.siteDir, `${page}.html`);
+    app.get(`/${page}`, (req, reply) => reply.header('Cache-Control', 'no-cache').type('text/html; charset=utf-8').send(html));
+    app.get(`/${page}/`, (req, reply) => reply.redirect(`/${page}`));
   }
 
   // Unknown API routes get JSON 404; addresses under the vault's open the vault; anything else goes home.

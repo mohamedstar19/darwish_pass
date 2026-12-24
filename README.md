@@ -98,13 +98,11 @@ npm run sync -w mobile     # build the app copy of the vault and copy it into An
 npm run apk -w mobile      # debug APK: mobile/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-A release build needs your signing key. Create it once and keep the file and its passwords safe: without them you cannot ship updates.
+The site's APK is the release build (`npm run apk:release -w mobile`), signed with `apksigner`. Always use the same key: a phone refuses an update signed with another one.
 
-```
-keytool -genkeypair -v -keystore C:/keys/darwish-pass.jks -alias darwish-pass -keyalg RSA -keysize 4096 -validity 10000
-```
+**Google Play** gets a bundle signed with an upload key of its own. Create the key once with `mobile/scripts/make-play-key.ps1` (it asks for a password and keeps it in your Windows environment), and back up `mobile/keys/`. Then `mobile/scripts/build-play.ps1` writes `mobile/out/play/DarwishPass-play-<version>.aab`. `mobile/store/` holds the pictures, `listing.md` with every text and answer Play Console asks for, and `play-steps.md` (both in Arabic). Play signs its copy with Google's key, so it can't be installed over the site's copy.
 
-Then write `mobile/android/keystore.properties` (never commit it) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`, and run `npm run apk:release -w mobile`. The APK is at `mobile/android/app/build/outputs/apk/release/app-release.apk`.
+Google Play has two rules the code follows: the app shows no link to a way of paying outside Play, and it links to the privacy policy. `site/delete-account.html`, served at `/delete-account`, tells people how to delete their account without the app.
 
 Chrome on Android uses another app's autofill only after you turn it on: Chrome → Settings → Autofill services → "Autofill using another service", then restart Chrome.
 
@@ -190,7 +188,7 @@ On a phone, open the vault's address and tap **Install app** (Android, or Chrome
 ## Roadmap
 
 - **iPhone autofill.** A Credential Provider extension, with the same rule as Android: one entry per password, and you choose which entry to update.
-- **Play Store release** of the Android app (release signing key, store listing).
+- **Play Store release** of the Android app: the closed test with 12 testers for 14 days, then production.
 - **Firefox extension.** Same code, with a Firefox-specific manifest.
 - Two-step sign-in for the account itself (TOTP), on top of the master password.
 - Sharing chosen entries with family or staff day to day (per-entry keys encrypted to each person's public key).

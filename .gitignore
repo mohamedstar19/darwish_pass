@@ -25,6 +25,7 @@ web/dist-app/
 
 # Android release signing (create it yourself; never commit)
 mobile/android/keystore.properties
+mobile/keys/
 mobile/out/
 
 # Chrome Web Store package

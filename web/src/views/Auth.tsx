@@ -22,6 +22,7 @@ import { useUi } from '../state/ui';
 import { estimateStrength } from '../lib/strength';
 import { Banner, Button, CodeBlock, Field, Modal, Segmented } from '../components/ui';
 import { InstallButton } from '../components/InstallButton';
+import { PrivacyLink } from '../components/PrivacyLink';
 import { CopyButton, StrengthMeter } from '../components/secret';
 import { atVault, vaultUrl } from '../lib/address';
 import { isNativeApp } from '../native/autofill';
@@ -256,7 +257,9 @@ export function AuthScreen() {
           )}
         </div>
       </form>
-      <p className="auth-foot muted">{t('about')}</p>
+      <p className="auth-foot muted">
+        {t('about')} <PrivacyLink />
+      </p>
     </div>
   );
 }

@@ -175,8 +175,8 @@ html[dir=rtl] .chip { border-radius: 9px 4px 4px 9px; }
 .doc { max-width: 44rem; padding-block: clamp(2.5rem, 6vw, 4.5rem); }
 .doc h1 { font-size: clamp(2rem, 4.5vw, 2.9rem); line-height: 1.25; margin: 0 0 0.4rem; }
 .doc h2 { font-size: 1.3rem; line-height: 1.4; margin: 2.4rem 0 0.6rem; }
-.doc p, .doc ul { margin: 0 0 0.8rem; }
-.doc ul { padding-inline-start: 1.2rem; display: grid; gap: 0.7rem; }
+.doc p, .doc ul, .doc ol { margin: 0 0 0.8rem; }
+.doc ul, .doc ol { padding-inline-start: 1.2rem; display: grid; gap: 0.7rem; }
 .doc li::marker { color: #b07c1f; }
 .doc-date { color: var(--ink-2); }
 .doc a { text-underline-offset: 3px; }

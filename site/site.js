@@ -19,6 +19,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 });
 
+// Opened from inside the Android app: the page alone, without links to the rest of the site.
+if (new URLSearchParams(location.search).has('app')) {
+  document.addEventListener('DOMContentLoaded', () => {
+    for (const a of document.querySelectorAll('.brand, .foot a')) a.removeAttribute('href');
+    for (const a of document.querySelectorAll('.doc a[href="/privacy"], .doc a[href="/delete-account"]')) a.href += '?app';
+  });
+}
+
 // Language switch for the public pages (Arabic first). Both languages are already in the HTML.
 (() => {
   const titles = document.querySelector('title').dataset;
