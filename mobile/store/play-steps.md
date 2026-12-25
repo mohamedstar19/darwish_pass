@@ -27,7 +27,7 @@ powershell -ExecutionPolicy Bypass -File "G:\Darwish Pass Manager\mobile\scripts
 
 ## 4. بعد موافقة جوجل
 
-رابط انضمام المختبرين يظهر بعد الموافقة فقط: Closed testing ← Testers ← **Copy link**. جوجل لا ترسله لأحد، فأرسله أنت لمن في القائمة. من يفتحه يدخل بنفس بريد Google المسجّل في القائمة، ويضغط Become a tester، ثم يثبّت التطبيق.
+رابط انضمام المختبرين يظهر بعد الموافقة فقط: Closed testing ← Testers ← **Copy link**. جوجل لا ترسله لأحد، فأرسله أنت لمن في القائمة. من يفتحه يدخل بنفس بريد Google المسجّل في القائمة، ويضغط Become a tester، ثم يثبّت التطبيق. نص الرسالة جاهز في [testers-message.md](testers-message.md).
 
 الحساب شخصي، لذلك تطلب جوجل اختبارًا مغلقًا قبل النشر للجميع: **12 مختبرًا على الأقل، منضمين 14 يومًا متصلة**. بعدها: Dashboard ← **Apply for production**.
 
