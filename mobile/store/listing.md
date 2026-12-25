@@ -130,6 +130,7 @@ GOOD TO KNOW
 | News / Government / Health | No |
 | Financial features | My app doesn't provide any financial features |
 | Advertising ID | No |
+| Trader status | Yes، وخانة رابط شروط الاستخدام اختيارية وتُركت فارغة |
 
 **App access.** حساب المراجع هو نفسه حساب مراجع متجر Chrome: من غير رقم واتساب، وطلبه موافَق عليه في licensor، ولا يحتوي على أي كلمة مرور حقيقية. ضع بريده وكلمة مروره في خانتيهما في Play Console، ولا تكتبهما هنا: المستودع عام. Play يقبل 500 حرف في التعليمات، ولا يحفظ الصفحة قبل وضع علامة "provide full access"، فضعها بعد تفعيل الحساب في licensor.
 
@@ -145,7 +146,7 @@ Sign in with this email and master password. No code is sent for this account. T
 | Encrypted in transit? | Yes |
 | Account creation | Username and password (البريد وكلمة المرور الرئيسية) |
 | Delete account URL | الرابط الذي في الجدول الأول |
-| Delete some data without deleting the account? | Yes، من داخل التطبيق |
+| Delete some data without deleting the account? | سؤال اختياري تُرك فارغًا. الإجابة الصحيحة إن أردت ملأه: Yes، من داخل التطبيق |
 
 | النوع | لماذا | Collected | Shared | Optional | الغرض |
 | --- | --- | --- | --- | --- | --- |
