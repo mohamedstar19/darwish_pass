@@ -443,6 +443,43 @@ test('WhatsApp code: the popup asks for it once, then this browser is trusted', 
   assert.equal(gw.state.sent.length, sentBefore, 'no WhatsApp message sent');
 });
 
+test('a page gets a new password at the length and symbols asked for, only while the vault is open', async () => {
+  const signUp = page(70, 'https://new-shop.example/register');
+  const s = await call({ type: 'suggest', length: 24, symbols: true }, signUp);
+  assert.equal(s.master, false);
+  assert.equal(s.password.length, 24);
+  assert.match(s.password, /[^A-Za-z0-9]/);
+  const plain = await call({ type: 'suggest', length: 12, symbols: false }, signUp);
+  assert.match(plain.password, /^[A-Za-z0-9]{12}$/);
+  assert.notEqual((await call({ type: 'suggest', length: 24, symbols: true }, signUp)).password, s.password);
+  // A page can't ask for something silly.
+  assert.equal((await call({ type: 'suggest', length: 1e9, symbols: true }, signUp)).password.length, 64);
+  assert.equal((await call({ type: 'suggest', length: 'x', symbols: true }, signUp)).password.length, 20);
+
+  // On Darwish Pass itself it is a master password: words, and the page is told it isn't saved.
+  const own = await call({ type: 'suggest', length: 20, symbols: true }, page(71, `${baseUrl}/join/`));
+  assert.equal(own.master, true);
+  assert.equal(own.password.split('-').length, 5);
+
+  await call({ type: 'lock' }, popup);
+  assert.equal(await call({ type: 'suggest', length: 20, symbols: true }, signUp), null);
+  await call({ type: 'unlock', password: MASTER }, popup);
+});
+
+test('a password made here is offered for saving even where the user said "Don’t ask again"', async () => {
+  const site = 'https://silent-shop.example/register';
+  const tab = page(72, site);
+  await call({ type: 'capture', url: site, username: 'me', password: 'Old#1' }, tab);
+  await call({ type: 'neverSave' }, tab);
+  assert.equal(await call({ type: 'capture', url: site, username: 'me', password: 'Typed#1' }, tab), null, 'a typed one still isn’t');
+  assert.equal(await call({ type: 'capture', url: site, username: 'me', password: 'Made#1', generated: true }, tab), true);
+  assert.equal((await call({ type: 'pendingSave' }, tab)).username, 'me');
+  await call({ type: 'dismissSave' }, tab);
+  await call({ type: 'askAgain', site: 'silent-shop.example' }, popup);
+  // The master password stays out, wherever it came from.
+  assert.equal(await call({ type: 'capture', url: `${baseUrl}/join/`, username: 'me@example.test', password: 'Five-Words', generated: true }, page(73, `${baseUrl}/join/`)), null);
+});
+
 test('never offers to save the Darwish Pass master password', async () => {
   // The vault's own pages, signed in or not: what is typed there is the master password.
   assert.equal(await call({ type: 'capture', url: `${baseUrl}/app/`, username: 'me@example.test', password: MASTER }, page(61, `${baseUrl}/app/`)), null);

@@ -66,7 +66,7 @@ export type Msg =
   | { type: 'secret'; id: string; master?: string }
   | { type: 'fill'; id: string }
   | { type: 'fillTab'; id: string; tabId: number; master?: string }
-  | { type: 'capture'; url: string; username: string; password: string; filledId?: string }
+  | { type: 'capture'; url: string; username: string; password: string; filledId?: string; generated?: boolean }
   // tabId: only the popup names a tab; a page always gets its own tab's login.
   | { type: 'pendingSave'; tabId?: number }
   | ({ type: 'commitSave'; tabId?: number } & SaveChoice)
@@ -78,7 +78,15 @@ export type Msg =
   | { type: 'openPopup' }
   | { type: 'checkTop' }
   | { type: 'addEntry'; tabId: number; username: string; password: string; title: string; label: string }
-  | { type: 'generate' };
+  | { type: 'generate' }
+  // The same, asked for from a password field on a page.
+  | { type: 'suggest'; length: number; symbols: boolean };
+
+/** master: the page is Darwish Pass itself, whose master password is never saved. */
+export interface Suggestion {
+  password: string;
+  master: boolean;
+}
 
 export type Lang = 'ar' | 'en';
 
@@ -116,6 +124,12 @@ const en = {
   copyPass: 'Copy password',
   copied: 'Copied',
   generate: 'Generate a password',
+  genAnother: 'Generate another',
+  genLength: 'Length',
+  genSymbols: 'Symbols (!@#)',
+  genUse: 'Use this password',
+  genSaveHint: 'When you send the form, Darwish Pass offers to save it.',
+  genMasterNote: 'For the master password of a new vault. Darwish Pass doesn’t save it anywhere: write it down before you use it.',
   openVault: 'Open web vault',
   working: 'Checking…',
   errWrong: 'Wrong email or master password.',
@@ -211,6 +225,12 @@ const ar: Dict = {
   copyPass: 'نسخ كلمة المرور',
   copied: 'تم النسخ',
   generate: 'توليد كلمة مرور',
+  genAnother: 'توليد كلمة مرور أخرى',
+  genLength: 'الطول',
+  genSymbols: 'رموز (!@#)',
+  genUse: 'استخدم كلمة المرور هذه',
+  genSaveHint: 'عند إرسال النموذج يعرض عليك درويش باس حفظها.',
+  genMasterNote: 'تصلح ككلمة مرور رئيسية لخزنة جديدة. درويش باس لا يحفظها في أي مكان، فاكتبها عندك قبل استخدامها.',
   openVault: 'فتح الخزنة على الويب',
   working: 'جارٍ التحقق…',
   errWrong: 'البريد الإلكتروني أو كلمة المرور الرئيسية غير صحيحة.',

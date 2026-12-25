@@ -20,9 +20,9 @@ import { b64, unb64, uuid } from '../../web/src/lib/encoding';
 import { isAppPlace, parseUrl, registrableDomain } from '../../web/src/lib/url';
 import { itemPlaces, matchesSearch, normUser, withPasswordHistory } from '../../web/src/lib/vault-logic';
 import { parseTotp, totp } from '../../web/src/lib/totp';
-import { DEFAULT_PASSWORD, PRESETS, generatePassword } from '../../web/src/lib/generator';
+import { DEFAULT_PASSPHRASE, DEFAULT_PASSWORD, PRESETS, generatePassphrase, generatePassword } from '../../web/src/lib/generator';
 import type { ItemData, RawRecord, VaultItem } from '../../web/src/types';
-import type { Credentials, EntrySummary, Lang, Msg, OtpNeeded, PendingSave, Status } from './shared';
+import type { Credentials, EntrySummary, Lang, Msg, OtpNeeded, PendingSave, Status, Suggestion } from './shared';
 
 interface Persisted {
   /** Agreed, in the popup, to what the extension does with their data. */
@@ -491,8 +491,9 @@ async function handle(msg: Msg, sender: chrome.runtime.MessageSender): Promise<u
     }
     case 'capture': {
       if (!msg.password || tabId < 0 || !hasAgreed(await prefs())) return null;
-      // Never the master password, and never where the user said "Don't ask again".
-      if ((await isOwnServer(msg.url)) || (await neverSaveOn(siteOf(msg.url)))) return null;
+      // Never the master password, and never where the user said "Don't ask again" — except a
+      // password made here: nobody has seen it, so not keeping it would lose the account.
+      if ((await isOwnServer(msg.url)) || (!msg.generated && (await neverSaveOn(siteOf(msg.url))))) return null;
       // Locked or signed out: keep the login anyway and offer it once the vault is open.
       if (unlocked && alreadySaved(msg.url, msg.username, msg.password)) {
         await setPending(tabId, null);
@@ -563,6 +564,15 @@ async function handle(msg: Msg, sender: chrome.runtime.MessageSender): Promise<u
       const m = matchesFor(frameUrl).find((x) => x.item.id === msg.id);
       if (!unlocked || !m || m.item.data.reprompt) return null;
       return credentials(m.item);
+    }
+    case 'suggest': {
+      // Only while the vault is open, so that the new password can be saved.
+      if (!unlocked) return null;
+      // A master password has to be remembered: words instead of random characters.
+      if (await isOwnServer(frameUrl)) return { password: generatePassphrase(DEFAULT_PASSPHRASE), master: true } satisfies Suggestion;
+      const length = Math.min(64, Math.max(4, Math.floor(Number(msg.length)) || DEFAULT_PASSWORD.length));
+      const plain = msg.symbols === false ? { symbols: false, minSymbols: 0 } : {};
+      return { password: generatePassword({ ...DEFAULT_PASSWORD, ...PRESETS.strong, ...plain, length }), master: false } satisfies Suggestion;
     }
   }
 

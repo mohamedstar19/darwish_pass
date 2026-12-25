@@ -3,7 +3,7 @@
  * with the same "admin" username show up as three choices with their location tags), fills the
  * one the user picks, and after a login asks how to save a new password.
  */
-import { h, keyTag, saveForm, send, tr, type Credentials, type EntrySummary, type Lang, type PendingSave, type Status } from './shared';
+import { h, keyTag, saveForm, send, tr, type Credentials, type EntrySummary, type Lang, type PendingSave, type Status, type Suggestion } from './shared';
 
 const STYLE = `
 :host { all: initial; }
@@ -13,9 +13,28 @@ const STYLE = `
 .key-btn svg { width: 15px; height: 15px; }
 .key-btn .n { position: absolute; top: -6px; inset-inline-end: -6px; min-width: 15px; height: 15px; border-radius: 8px; background: #0e2830;
   color: #fff; font-size: 10px; line-height: 15px; text-align: center; padding: 0 3px; }
-.panel { position: fixed; z-index: 2147483647; width: 300px; max-height: 340px; overflow: auto; border-radius: 12px;
-  background: #14303a; color: #e6eef0; box-shadow: 0 14px 34px rgba(0,0,0,.35); padding: 6px; font-size: 13px; }
+.panel { position: fixed; z-index: 2147483647; width: 300px; max-height: 340px; overflow: hidden; border-radius: 12px; display: flex; flex-direction: column;
+  background: #14303a; color: #e6eef0; box-shadow: 0 14px 34px rgba(0,0,0,.35); font-size: 13px; }
+.panel .scroll { overflow: auto; min-height: 0; padding: 6px; }
 .panel .head { padding: 6px 8px 8px; color: #9db6be; font-size: 12px; }
+.panel .foot { flex: none; padding: 6px; border-top: 1px solid #2a5563; }
+.panel .gen-open { font-weight: 600; color: #f0c674; }
+.gen-open svg, .icon svg { width: 16px; height: 16px; flex: none; }
+.gen { display: grid; gap: 10px; padding: 6px; }
+.gen-top { display: flex; align-items: center; justify-content: space-between; min-height: 28px; font-weight: 600; }
+.gen-out { display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 10px; border-radius: 8px; background: #0e2830; direction: ltr; }
+.gen-out code { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: all; text-align: left; font: 14px/1.5 'JetBrains Mono', ui-monospace, monospace; }
+.icon { flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #c9d9de; cursor: pointer; display: grid; place-items: center; }
+.icon:hover { background: #1f4652; color: #fff; }
+.icon:focus-visible, .btn:focus-visible { outline: 2px solid #86bfff; outline-offset: 1px; }
+.gen-row { display: flex; align-items: center; gap: 8px; color: #c9d9de; }
+.gen-row input { accent-color: #d9a441; margin: 0; }
+.gen-row input[type=range] { flex: 1; min-width: 0; }
+.gen-row output { min-width: 2ch; text-align: end; font-variant-numeric: tabular-nums; }
+.gen .btn { width: 100%; }
+.gen-top .btn { width: auto; padding: 3px 10px; }
+.gen .hint { line-height: 1.5; }
+.gen .warn { color: #f0c674; }
 .entry { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; color: inherit; text-align: start;
   padding: 8px; border-radius: 8px; cursor: pointer; font-size: 13px; }
 .entry:hover, .entry:focus-visible { background: #1f4652; outline: none; }
@@ -59,6 +78,13 @@ const STYLE = `
 const KEY_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="7.5" cy="12" r="3.5"/><path d="M11 12h10M18 12v3.5M21 12v2.5"/></svg>';
 
+const svg = (path: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+const NEW_SVG = svg('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 16v4M17 18h4"/>');
+const AGAIN_SVG = svg('<path d="M20 11a8 8 0 0 0-14.3-4.2L3 9.5"/><path d="M3 4v5.5h5.5"/><path d="M4 13a8 8 0 0 0 14.3 4.2l2.7-2.7"/><path d="M21 20v-5.5h-5.5"/>');
+const COPY_SVG = svg('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>');
+const DONE_SVG = svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>');
+
 let lang: Lang = 'en';
 let host: HTMLElement | null = null;
 let root: ShadowRoot | null = null;
@@ -66,6 +92,8 @@ let keyBtn: HTMLButtonElement | null = null;
 let panel: HTMLElement | null = null;
 let activeField: HTMLInputElement | null = null;
 let lastFilledId: string | undefined;
+/** A password made here and put in this page's form: it is always offered for saving. */
+let lastGenerated: string | undefined;
 let lastCapture = '';
 /** What is typed is read only after the user agreed to it in the popup. */
 let agreed = false;
@@ -137,6 +165,25 @@ function fill(creds: Credentials, near: HTMLInputElement | null) {
   if (!pw && near && creds.username) setValue(near, creds.username);
 }
 
+/** "Current password" on a change-password form, never a place for a new one. */
+function asksCurrent(el: HTMLInputElement): boolean {
+  return (
+    el.autocomplete === 'current-password' ||
+    /current|existing|\bold|old[-_ ]?pass|الحالية|القديمة/i.test(`${el.name} ${el.id} ${el.placeholder} ${el.getAttribute('aria-label') ?? ''}`)
+  );
+}
+
+/** Puts a new password in the field and in the "repeat it" field after it, leaving the current password alone. */
+function fillNew(password: string, field: HTMLInputElement) {
+  const all = passwordFields().filter((p) => p.form === field.form);
+  const after = all.slice(all.indexOf(field) + 1).filter((p) => !asksCurrent(p));
+  // Opened from the "current password" field: the new password goes in the ones after it.
+  const onCurrent = after.length > 0 && (asksCurrent(field) || (after.length > 1 && all[0] === field));
+  const targets = onCurrent ? after : [field, ...after];
+  lastGenerated = password;
+  for (const el of targets.reverse()) setValue(el, password);
+}
+
 // ---------- inline picker ----------
 
 function closePanel() {
@@ -149,16 +196,28 @@ function hideKey() {
   keyBtn = null;
 }
 
-function place(el: HTMLElement, anchor: HTMLInputElement, below: boolean) {
+const isRtl = (el: HTMLElement) => getComputedStyle(el).direction === 'rtl';
+
+function placeKey(el: HTMLElement, anchor: HTMLInputElement) {
   const r = anchor.getBoundingClientRect();
-  const rtl = getComputedStyle(anchor).direction === 'rtl';
-  if (below) {
-    el.style.top = `${Math.min(r.bottom + 4, window.innerHeight - 60)}px`;
-    el.style.left = `${Math.max(4, Math.min(rtl ? r.left : r.right - 300, window.innerWidth - 304))}px`;
-  } else {
-    el.style.top = `${r.top + (r.height - 24) / 2}px`;
-    el.style.left = `${rtl ? r.left + 6 : r.right - 30}px`;
-  }
+  el.style.top = `${r.top + (r.height - 24) / 2}px`;
+  el.style.left = `${isRtl(anchor) ? r.left + 6 : r.right - 30}px`;
+}
+
+const PANEL_MAX = 340;
+
+/** Under the field, or above it when there is more room there: the last row must stay on screen. */
+function placePanel(el: HTMLElement, anchor: HTMLInputElement) {
+  const r = anchor.getBoundingClientRect();
+  el.style.left = `${Math.max(4, Math.min(isRtl(anchor) ? r.left : r.right - 300, window.innerWidth - 304))}px`;
+  el.style.maxHeight = `${PANEL_MAX}px`;
+  const below = window.innerHeight - r.bottom - 12;
+  const above = r.top - 12;
+  const up = below < el.offsetHeight && above > below;
+  const max = Math.max(120, Math.min(PANEL_MAX, up ? above : below));
+  el.style.maxHeight = `${max}px`;
+  el.style.top = up ? 'auto' : `${Math.max(4, Math.min(r.bottom + 4, window.innerHeight - Math.min(max, el.offsetHeight) - 4))}px`;
+  el.style.bottom = up ? `${window.innerHeight - r.top + 4}px` : 'auto';
 }
 
 async function showKey(field: HTMLInputElement) {
@@ -171,7 +230,8 @@ async function showKey(field: HTMLInputElement) {
     return; // extension reloaded or unavailable
   }
   if (activeField !== field) return;
-  if (count === 0) return hideKey(); // unlocked and nothing saved here: stay out of the way
+  // Unlocked and nothing saved here: stay out of the way, unless a new password may be wanted.
+  if (count === 0 && (field.type !== 'password' || asksCurrent(field))) return hideKey();
   const r = ui();
   hideKey();
   keyBtn = h('button', { class: 'key-btn', type: 'button', title: tr(lang, 'name') });
@@ -182,49 +242,133 @@ async function showKey(field: HTMLInputElement) {
     if (!e.isTrusted) return;
     void openPanel(field);
   });
-  place(keyBtn, field, false);
+  placeKey(keyBtn, field);
   r.append(keyBtn);
+}
+
+/** A button in the panel: only a real click counts, and the page's field keeps the focus. */
+function panelButton(props: Record<string, unknown>, onPick: (btn: HTMLButtonElement) => unknown, ...children: (Node | string | null)[]) {
+  const btn = h('button', { type: 'button', ...props }, ...children);
+  btn.addEventListener('mousedown', (e) => e.preventDefault());
+  btn.addEventListener('click', (e) => {
+    if (e.isTrusted) void onPick(btn);
+  });
+  return btn;
+}
+
+function iconButton(icon: string, label: string, onPick: (btn: HTMLButtonElement) => unknown) {
+  const btn = panelButton({ class: 'icon', title: label, 'aria-label': label }, onPick);
+  btn.innerHTML = icon; // static, trusted markup
+  return btn;
+}
+
+/** The generator inside the panel. `back` returns to the entries, when there are any. */
+async function showGenerator(p: HTMLElement, field: HTMLInputElement, back: (() => void) | null) {
+  // The site may cap the length of its passwords; a longer one would be cut without a word.
+  const most = field.maxLength > 0 ? Math.min(40, field.maxLength) : 40;
+  const least = Math.min(most, Math.max(8, field.minLength));
+  const range = h('input', { type: 'range', min: String(least), max: String(most), 'aria-label': tr(lang, 'genLength') });
+  range.value = String(Math.max(least, Math.min(20, most)));
+  const length = h('output', {}, range.value);
+  const symbols = h('input', { type: 'checkbox', checked: true });
+  const out = h('code', {});
+  let turn = 0;
+  const make = async () => {
+    const mine = ++turn;
+    const s = await send<Suggestion | null>({ type: 'suggest', length: Number(range.value), symbols: symbols.checked }).catch(() => null);
+    if (mine === turn && s) out.textContent = s.password;
+    return s;
+  };
+  const first = await make();
+  if (panel !== p) return;
+  if (!first) return closePanel(); // locked in the meantime
+  range.addEventListener('input', () => {
+    length.textContent = range.value;
+    void make();
+  });
+  symbols.addEventListener('change', () => void make());
+
+  // Chrome has no clipboard on plain http pages (routers): the text can still be selected there.
+  const copy =
+    !!navigator.clipboard &&
+    iconButton(COPY_SVG, tr(lang, 'copyPass'), async (btn) => {
+      try {
+        await navigator.clipboard.writeText(out.textContent ?? '');
+      } catch {
+        return;
+      }
+      btn.innerHTML = DONE_SVG;
+      setTimeout(() => (btn.innerHTML = COPY_SVG), 1500);
+    });
+  const use = panelButton({ class: 'btn primary' }, () => {
+    fillNew(out.textContent ?? '', field);
+    closePanel();
+    hideKey();
+  }, tr(lang, 'genUse'));
+  p.replaceChildren(
+    h(
+      'div',
+      { class: 'scroll' },
+      h(
+        'div',
+        { class: 'gen' },
+        h('div', { class: 'gen-top' }, tr(lang, 'generate'), back && panelButton({ class: 'btn' }, back, tr(lang, 'back'))),
+        h('div', { class: 'gen-out' }, out, iconButton(AGAIN_SVG, tr(lang, 'genAnother'), make), copy),
+        !first.master && h('label', { class: 'gen-row' }, tr(lang, 'genLength'), range, length),
+        !first.master && h('label', { class: 'gen-row' }, symbols, tr(lang, 'genSymbols')),
+        use,
+        h('div', { class: first.master ? 'hint warn' : 'hint' }, tr(lang, first.master ? 'genMasterNote' : 'genSaveHint')),
+      ),
+    ),
+  );
+  placePanel(p, field);
 }
 
 async function openPanel(field: HTMLInputElement) {
   closePanel();
   const r = ui();
-  panel = h('div', { class: 'panel', dir: lang === 'ar' ? 'rtl' : 'ltr', role: 'listbox' });
+  const p = h('div', { class: 'panel', dir: lang === 'ar' ? 'rtl' : 'ltr', role: 'dialog', 'aria-label': tr(lang, 'name') });
+  panel = p;
   let list: EntrySummary[] | null = null;
   try {
     list = await send<EntrySummary[] | null>({ type: 'matches' });
   } catch {
     list = null;
   }
+  if (panel !== p) return; // closed or opened again meanwhile
   if (list === null) {
     const signedIn = (await send<Status>({ type: 'status' }).catch(() => null))?.configured ?? true;
-    const unlock = h('button', { class: 'btn primary', type: 'button' }, tr(lang, signedIn ? 'unlock' : 'signIn'));
-    unlock.addEventListener('mousedown', (e) => e.preventDefault());
-    unlock.addEventListener('click', async (e) => {
-      if (!e.isTrusted) return;
+    if (panel !== p) return;
+    const unlock = panelButton({ class: 'btn primary' }, async () => {
       if (await openPopup(signedIn ? 'unlockHint' : 'signInHint')) {
         closePanel();
         hideKey();
       }
-    });
-    panel.append(
-      h('div', { class: 'msg' }, h('b', {}, tr(lang, signedIn ? 'locked' : 'notSignedIn')), h('br'), tr(lang, signedIn ? 'unlockHint' : 'signInHint')),
-      h('div', { class: 'actions' }, unlock),
+    }, tr(lang, signedIn ? 'unlock' : 'signIn'));
+    p.append(
+      h(
+        'div',
+        { class: 'scroll' },
+        h('div', { class: 'msg' }, h('b', {}, tr(lang, signedIn ? 'locked' : 'notSignedIn')), h('br'), tr(lang, signedIn ? 'unlockHint' : 'signInHint')),
+        h('div', { class: 'actions' }, unlock),
+      ),
     );
-  } else if (!list.length) {
-    panel.append(h('div', { class: 'msg' }, tr(lang, 'noMatches')));
-  } else {
-    panel.append(h('div', { class: 'head' }, `${tr(lang, 'name')} — ${tr(lang, 'pick')}`));
-    for (const entry of list) {
-      const btn = h(
-        'button',
-        { class: 'entry', type: 'button', role: 'option' },
-        h('span', { class: 'txt' }, h('b', {}, entry.protected ? `${entry.title} 🔒` : entry.title), h('small', {}, entry.username || entry.place)),
-        keyTag(entry.label),
-      );
-      btn.addEventListener('mousedown', (e) => e.preventDefault());
-      btn.addEventListener('click', async (e) => {
-        if (!e.isTrusted) return;
+  } else if (list.length) {
+    showEntries(p, field, list);
+  } else if (field.type !== 'password') {
+    p.append(h('div', { class: 'scroll' }, h('div', { class: 'msg' }, tr(lang, 'noMatches'))));
+  }
+  r.append(p);
+  // Nothing saved here and a password field: a new account, most likely.
+  if (list && !list.length && field.type === 'password') return showGenerator(p, field, null);
+  placePanel(p, field);
+}
+
+function showEntries(p: HTMLElement, field: HTMLInputElement, list: EntrySummary[]) {
+  const options = list.map((entry) =>
+    panelButton(
+      { class: 'entry', role: 'option' },
+      async () => {
         if (entry.protected) {
           // Filled from the popup, after the master password.
           if (await openPopup('protectedHint')) {
@@ -240,12 +384,23 @@ async function openPanel(field: HTMLInputElement) {
         }
         closePanel();
         hideKey();
-      });
-      panel.append(btn);
-    }
-  }
-  place(panel, field, true);
-  r.append(panel);
+      },
+      h('span', { class: 'txt' }, h('b', {}, entry.protected ? `${entry.title} 🔒` : entry.title), h('small', {}, entry.username || entry.place)),
+      keyTag(entry.label),
+    ),
+  );
+  const make = panelButton({ class: 'entry gen-open' }, () =>
+    showGenerator(p, field, () => {
+      showEntries(p, field, list);
+      placePanel(p, field);
+    }),
+  );
+  make.innerHTML = NEW_SVG; // static, trusted markup
+  make.append(tr(lang, 'generate'));
+  p.replaceChildren(
+    h('div', { class: 'scroll', role: 'listbox' }, h('div', { class: 'head' }, `${tr(lang, 'name')} — ${tr(lang, 'pick')}`), ...options),
+    ...(field.type === 'password' ? [h('div', { class: 'foot' }, make)] : []),
+  );
 }
 
 document.addEventListener(
@@ -287,8 +442,8 @@ new MutationObserver(() => {
   }
 }).observe(document.documentElement, { childList: true, subtree: true });
 window.addEventListener('scroll', () => {
-  if (activeField && keyBtn) place(keyBtn, activeField, false);
-  if (activeField && panel) place(panel, activeField, true);
+  if (activeField && keyBtn) placeKey(keyBtn, activeField);
+  if (activeField && panel) placePanel(panel, activeField);
 }, true);
 
 // ---------- capture + save ----------
@@ -307,7 +462,7 @@ function capture(values: Typed | null = agreed ? readForm() : null) {
   const key = `${location.href}|${username}|${password}`;
   if (key === lastCapture) return;
   lastCapture = key;
-  void send({ type: 'capture', url: location.href, username, password, filledId: lastFilledId })
+  void send({ type: 'capture', url: location.href, username, password, filledId: lastFilledId, generated: password === lastGenerated || undefined })
     .then((queued) => queued && watchForm(password))
     .catch(() => undefined);
 }
