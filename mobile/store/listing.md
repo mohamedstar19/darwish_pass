@@ -131,12 +131,10 @@ GOOD TO KNOW
 | Financial features | My app doesn't provide any financial features |
 | Advertising ID | No |
 
-**App access.** حساب المراجع هو نفسه حساب مراجع متجر Chrome: من غير رقم واتساب، وطلبه موافَق عليه في licensor، ولا يحتوي على أي كلمة مرور حقيقية. ضع بريده وكلمة مروره في خانتيهما في Play Console، ولا تكتبهما هنا: المستودع عام.
+**App access.** حساب المراجع هو نفسه حساب مراجع متجر Chrome: من غير رقم واتساب، وطلبه موافَق عليه في licensor، ولا يحتوي على أي كلمة مرور حقيقية. ضع بريده وكلمة مروره في خانتيهما في Play Console، ولا تكتبهما هنا: المستودع عام. Play يقبل 500 حرف في التعليمات، ولا يحفظ الصفحة قبل وضع علامة "provide full access"، فضعها بعد تفعيل الحساب في licensor.
 
 ```text
-Sign in with this email and master password. No WhatsApp code is asked for on this account.
-To try autofill: Settings > Autofill on this phone > Turn on autofill, and choose Darwish Pass as the phone's autofill service (the phone needs a screen lock). Add an entry with a website or app, then tap the username field on that app's or site's sign-in screen and choose the entry. In Chrome, "Autofill using another service" must also be on in Chrome's settings.
-To delete the account: Settings > Account > Delete account.
+Sign in with this email and master password. No code is sent for this account. To try autofill: set a screen lock, then in the app open Settings > Autofill on this phone > Turn on autofill and choose Darwish Pass. Add an entry for a website or app, tap the username field on its sign-in screen and pick the entry. In Chrome, also turn on "Autofill using another service" in Chrome's settings. To delete the account: Settings > Account > Delete account.
 ```
 
 ## Data safety
