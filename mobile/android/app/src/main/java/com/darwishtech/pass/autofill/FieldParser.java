@@ -35,6 +35,8 @@ public final class FieldParser {
             "com.kiwibrowser.browser", "com.mi.globalbrowser", "com.huawei.browser",
             "com.yandex.browser", "com.ecosia.android", "mark.via.gp"));
 
+    private static final String SETTINGS = "com.android.settings";
+
     private static final String[] USER_WORDS = {
             "user", "email", "e-mail", "login", "logon", "account", "phone", "mobile", "identifier", "uname",
             "اسم", "مستخدم", "بريد", "ايميل", "إيميل", "هاتف", "موبايل", "جوال"};
@@ -42,6 +44,8 @@ public final class FieldParser {
     public final String packageName;
     /** The site, only when the screen is a trusted browser. */
     public final String domain;
+    /** The phone's own PIN, pattern or password screen: nothing on it is an account's password. */
+    public final boolean phoneLock;
     public final List<AutofillId> usernameIds = new ArrayList<>();
     public final List<AutofillId> passwordIds = new ArrayList<>();
     public String usernameValue;
@@ -53,6 +57,7 @@ public final class FieldParser {
 
     public FieldParser(AssistStructure structure) {
         packageName = structure.getActivityComponent().getPackageName();
+        phoneLock = isPhoneLock(packageName, structure.getActivityComponent().getClassName());
         for (int i = 0; i < structure.getWindowNodeCount(); i++) walk(structure.getWindowNodeAt(i).getRootViewNode());
         if (usernameIds.isEmpty() && !passwordIds.isEmpty() && lastTextBeforePassword != null) {
             usernameIds.add(lastTextBeforePassword);
@@ -61,6 +66,14 @@ public final class FieldParser {
         String d = webDomain == null ? null : webDomain.toLowerCase(Locale.ROOT).replaceAll("\\.$", "");
         if (d != null && d.startsWith("www.")) d = d.substring(4);
         domain = BROWSERS.contains(packageName) && d != null && !d.isEmpty() ? d : null;
+    }
+
+    /** Only the lock screens: Android's settings also ask for Wi-Fi passwords, which the vault can hold. */
+    static boolean isPhoneLock(String pkg, String activity) {
+        if (pkg.equals("com.android.systemui")) return true;
+        if (!pkg.equals(SETTINGS)) return false;
+        String a = activity.toLowerCase(Locale.ROOT);
+        return a.contains(".password.") || a.contains("lockpassword") || a.contains("lockpattern");
     }
 
     public boolean hasFields() {
@@ -106,6 +119,8 @@ public final class FieldParser {
         if (id == null || node.getAutofillType() != View.AUTOFILL_TYPE_TEXT) return;
         if (node.getImportantForAutofill() == View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
                 || node.getImportantForAutofill() == View.IMPORTANT_FOR_AUTOFILL_NO) return;
+        // A digits-only secret in Android's settings is the phone's or the SIM's PIN.
+        if (SETTINGS.equals(packageName) && isPin(node.getInputType())) return;
         String value = textOf(node.getAutofillValue());
         if (isPassword(node)) {
             if (passwordIds.isEmpty()) {
@@ -156,7 +171,12 @@ public final class FieldParser {
         if (cls == InputType.TYPE_CLASS_TEXT && (var == InputType.TYPE_TEXT_VARIATION_PASSWORD
                 || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
                 || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)) return true;
-        return cls == InputType.TYPE_CLASS_NUMBER && var == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
+        return isPin(t);
+    }
+
+    private static boolean isPin(int inputType) {
+        return (inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_NUMBER
+                && (inputType & InputType.TYPE_MASK_VARIATION) == InputType.TYPE_NUMBER_VARIATION_PASSWORD;
     }
 
     private static boolean isUsername(ViewNode n) {

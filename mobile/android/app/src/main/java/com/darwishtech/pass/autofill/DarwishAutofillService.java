@@ -25,8 +25,8 @@ public class DarwishAutofillService extends AutofillService {
         try {
             List<FillContext> contexts = request.getFillContexts();
             FieldParser p = new FieldParser(contexts.get(contexts.size() - 1).getStructure());
-            // Never fill Darwish Pass itself, screens with no sign-in fields, or before autofill is on.
-            if (getPackageName().equals(p.packageName) || !p.hasFields() || !AutofillIndex.exists(this)) {
+            // Never fill Darwish Pass itself, the phone's lock, screens with no sign-in fields, or before autofill is on.
+            if (getPackageName().equals(p.packageName) || p.phoneLock || !p.hasFields() || !AutofillIndex.exists(this)) {
                 callback.onSuccess(null);
                 return;
             }
@@ -46,7 +46,7 @@ public class DarwishAutofillService extends AutofillService {
             String username = p.usernameValue;
             // A sign-in split over two screens: the username was on an earlier one.
             for (int i = contexts.size() - 2; username == null && i >= 0; i--) username = new FieldParser(contexts.get(i).getStructure()).usernameValue;
-            if (p.passwordValue == null || p.passwordValue.isEmpty() || getPackageName().equals(p.packageName)) {
+            if (p.passwordValue == null || p.passwordValue.isEmpty() || getPackageName().equals(p.packageName) || p.phoneLock) {
                 callback.onSuccess();
                 return;
             }
