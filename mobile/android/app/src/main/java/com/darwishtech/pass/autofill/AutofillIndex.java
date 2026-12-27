@@ -8,6 +8,8 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
+import com.darwishtech.pass.KeystoreRsa;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -16,14 +18,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.security.KeyFactory;
-import java.security.KeyPairGenerator;
-import java.security.KeyStore;
-import java.security.PrivateKey;
-import java.security.PublicKey;
 import java.security.SecureRandom;
-import java.security.spec.MGF1ParameterSpec;
-import java.security.spec.X509EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -32,8 +27,6 @@ import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.OAEPParameterSpec;
-import javax.crypto.spec.PSource;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
@@ -49,10 +42,6 @@ public final class AutofillIndex {
     private static final String KEY_ALIAS = "darwish_autofill";
     private static final String FILE = "autofill-index.json";
     private static final String PREFS = "darwish_autofill";
-    private static final String RSA = "RSA/ECB/OAEPPadding";
-    // The Keystore supports MGF1 with SHA-1 on every version, so both sides use it.
-    private static final OAEPParameterSpec OAEP =
-            new OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT);
     /** After an unlock, entries stay open this long, so a two-page sign-in asks only once. */
     private static final long OPEN_MS = 2 * 60 * 1000;
 
@@ -125,16 +114,14 @@ public final class AutofillIndex {
     // ---------- writing (no unlock needed) ----------
 
     public static synchronized void save(Context ctx, String entriesJson) throws Exception {
-        PublicKey pub = publicKey();
+        if (!KeystoreRsa.exists(KEY_ALIAS)) createKey();
         SecretKey aes = KeyGenerator.getInstance("AES").generateKey();
         byte[] iv = new byte[12];
         new SecureRandom().nextBytes(iv);
         Cipher gcm = Cipher.getInstance("AES/GCM/NoPadding");
         gcm.init(Cipher.ENCRYPT_MODE, aes, new GCMParameterSpec(128, iv));
         byte[] ct = gcm.doFinal(entriesJson.getBytes(StandardCharsets.UTF_8));
-        Cipher rsa = Cipher.getInstance(RSA);
-        rsa.init(Cipher.ENCRYPT_MODE, pub, OAEP);
-        byte[] wrapped = rsa.doFinal(aes.getEncoded());
+        byte[] wrapped = KeystoreRsa.seal(KEY_ALIAS, aes.getEncoded());
 
         JSONObject out = new JSONObject();
         out.put("v", 1);
@@ -154,29 +141,11 @@ public final class AutofillIndex {
         file(ctx).delete();
         forgetOpened();
         prefs(ctx).edit().remove("links").apply();
-        try {
-            KeyStore ks = keyStore();
-            ks.deleteEntry(KEY_ALIAS);
-        } catch (Exception ignored) {
-            // nothing to delete
-        }
-    }
-
-    private static PublicKey publicKey() throws Exception {
-        KeyStore ks = keyStore();
-        if (!ks.containsAlias(KEY_ALIAS)) createKey();
-        PublicKey hw = ks.getCertificate(KEY_ALIAS).getPublicKey();
-        // A plain copy of the public key, so encrypting never needs the user.
-        return KeyFactory.getInstance(hw.getAlgorithm()).generatePublic(new X509EncodedKeySpec(hw.getEncoded()));
+        KeystoreRsa.delete(KEY_ALIAS);
     }
 
     private static void createKey() throws Exception {
-        KeyGenParameterSpec.Builder spec = new KeyGenParameterSpec.Builder(
-                KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                .setKeySize(2048)
-                .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA1)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
-                .setUserAuthenticationRequired(true);
+        KeyGenParameterSpec.Builder spec = KeystoreRsa.spec(KEY_ALIAS);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             // Every use needs a fresh fingerprint or screen-lock check.
             spec.setUserAuthenticationParameters(0,
@@ -186,20 +155,14 @@ public final class AutofillIndex {
             //noinspection deprecation
             spec.setUserAuthenticationValidityDurationSeconds(30);
         }
-        KeyPairGenerator g = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore");
-        g.initialize(spec.build());
-        g.generateKeyPair();
+        KeystoreRsa.create(spec.build());
     }
 
     // ---------- reading (after the user unlocks) ----------
 
     /** A cipher ready to unwrap the copy's key; hand it to BiometricPrompt as the CryptoObject. */
     public static Cipher unwrapCipher() throws Exception {
-        PrivateKey key = (PrivateKey) keyStore().getKey(KEY_ALIAS, null);
-        if (key == null) throw new IllegalStateException("no key");
-        Cipher rsa = Cipher.getInstance(RSA);
-        rsa.init(Cipher.DECRYPT_MODE, key, OAEP);
-        return rsa;
+        return KeystoreRsa.openCipher(KEY_ALIAS);
     }
 
     /** Opens the copy with a cipher the user just unlocked, and keeps it open for two minutes. */
@@ -266,12 +229,6 @@ public final class AutofillIndex {
 
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-    }
-
-    private static KeyStore keyStore() throws Exception {
-        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
-        ks.load(null);
-        return ks;
     }
 
     private static String b64(byte[] b) {

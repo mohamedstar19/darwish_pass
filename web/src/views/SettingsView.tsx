@@ -23,6 +23,7 @@ import { decryptBackup, encryptBackup, type BackupFile } from '../crypto/vault-c
 import { estimateStrength } from '../lib/strength';
 import type { ItemData } from '../types';
 import { Banner, Button, Field, IconButton, Modal, Segmented, confirmDialog } from '../components/ui';
+import { PasswordPrompt } from '../components/PasswordPrompt';
 import { CopyButton, StrengthMeter } from '../components/secret';
 import { RecoveryKit } from './Auth';
 import { InstallInfo } from '../components/InstallButton';
@@ -32,6 +33,7 @@ import { SubscriptionCard, WhatsAppCard } from './AccountCards';
 import { isNativeApp } from '../native/autofill';
 import { saveFile } from '../native/save-file';
 import { AutofillCard } from '../native/NativeViews';
+import { QuickUnlockCard } from '../native/QuickUnlockViews';
 import { ShareLine } from './ShareDialog';
 import { FamilyCard } from './FamilyCard';
 
@@ -99,63 +101,6 @@ function ChangeMasterModal({ onClose }: { onClose: () => void }) {
       <StrengthMeter password={next} personal={[email.split('@')[0]]} />
       <Field label={t('confirmMasterPassword')} type="password" autoComplete="new-password" dir="ltr" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
       {busy && <p className="muted">{t('working')}</p>}
-      {error && <Banner tone="danger">{t(error)}</Banner>}
-    </Modal>
-  );
-}
-
-function PasswordPrompt({
-  title,
-  body,
-  action,
-  danger,
-  onSubmit,
-  onClose,
-}: {
-  title: string;
-  body: string;
-  action: string;
-  danger?: boolean;
-  onSubmit: (password: string) => Promise<void>;
-  onClose: () => void;
-}) {
-  const t = useT();
-  const [pw, setPw] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<TKey | null>(null);
-  async function submit() {
-    setBusy(true);
-    setError(null);
-    try {
-      await onSubmit(pw);
-    } catch (e) {
-      setError(errKey(e));
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal
-      title={title}
-      onClose={onClose}
-      footer={
-        <>
-          <Button onClick={onClose}>{t('cancel')}</Button>
-          <Button tone={danger ? 'danger' : 'primary'} busy={busy} disabled={!pw} onClick={submit}>
-            {action}
-          </Button>
-        </>
-      }
-    >
-      <p>{body}</p>
-      <Field
-        label={t('masterPassword')}
-        type="password"
-        autoComplete="current-password"
-        dir="ltr"
-        value={pw}
-        onChange={(e) => setPw(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && pw && void submit()}
-      />
       {error && <Banner tone="danger">{t(error)}</Banner>}
     </Modal>
   );
@@ -432,7 +377,10 @@ export function SettingsView() {
       <SubscriptionCard />
 
       {isNativeApp() ? (
-        <AutofillCard />
+        <>
+          <QuickUnlockCard />
+          <AutofillCard />
+        </>
       ) : (
         <Card title={t('appSection')}>
           <InstallInfo />

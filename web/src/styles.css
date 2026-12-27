@@ -592,7 +592,6 @@ a {
   border-radius: 0 0 var(--r-l) var(--r-l);
   transform-origin: 50% 0;
   animation: tag-settle 0.9s var(--ease) both;
-  filter: drop-shadow(0 24px 30px rgba(0, 0, 0, 0.18));
 }
 .tag-card-hole {
   position: absolute;

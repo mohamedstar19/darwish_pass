@@ -10,15 +10,17 @@ import {
   decryptJson,
   encryptJson,
   generateRecoveryCode,
+  importVaultKey,
   keysFromPassword,
   keysFromRecoveryCode,
   newKdfParams,
   openVaultKey,
   rewrapVaultKey,
+  unwrapVaultKeyBytes,
   type KdfParams,
 } from '../crypto/vault-crypto';
 import { idb } from '../lib/idb';
-import { uuid } from '../lib/encoding';
+import { b64, unb64, uuid } from '../lib/encoding';
 import { readFamily, type FamilyMember } from '../lib/family';
 import { asDevice, fromStored, toStored, withPasswordHistory } from '../lib/vault-logic';
 import type { ImportCandidate } from '../lib/csv';
@@ -85,6 +87,8 @@ interface VaultState {
   subscription: Subscription | null;
   /** People with a card that opens this vault. */
   family: FamilyMember[];
+  /** The user pressed Lock, so the app doesn't offer to open it again by itself. */
+  lockedByHand: boolean;
 }
 
 export const useVault = create<VaultState>(() => ({
@@ -102,6 +106,7 @@ export const useVault = create<VaultState>(() => ({
   otp: null,
   subscription: null,
   family: [],
+  lockedByHand: false,
 }));
 
 const get = useVault.getState;
@@ -109,6 +114,8 @@ const set = useVault.setState;
 
 // Kept outside React state on purpose: needed only to silently renew an expired session.
 let authKeyMem: string | null = null;
+// Opens the account's protectedKey. Missing after a fingerprint unlock, which has the vault key itself.
+let wrapKeyMem: CryptoKey | null = null;
 let rawRecords: RawRecord[] = [];
 // Keys derived for a sign-in that is waiting for its WhatsApp code.
 let pendingKeys: { authKey: string; wrapKey: CryptoKey } | null = null;
@@ -209,8 +216,9 @@ async function applyRecords(key: CryptoKey) {
   set(decrypted);
 }
 
-async function finishSignIn(acc: Account, vaultKey: CryptoKey, authKey: string) {
+async function finishSignIn(acc: Account, vaultKey: CryptoKey, authKey: string, wrapKey: CryptoKey | null) {
   authKeyMem = authKey;
+  wrapKeyMem = wrapKey;
   persistAccount(acc);
   rawRecords = (await idb.get<RawRecord[]>(cacheKey(acc.userId))) ?? [];
   await applyRecords(vaultKey);
@@ -248,7 +256,7 @@ export async function register(email: string, name: string, password: string) {
       recoveryKey: wrapped[1],
     });
     set({ recoveryCode });
-    await finishSignIn(accountFromAuth(res), vaultKey, master.authKey);
+    await finishSignIn(accountFromAuth(res), vaultKey, master.authKey, master.wrapKey);
   } catch (e) {
     throw toAppError(e);
   }
@@ -277,7 +285,7 @@ async function completeLogin(res: AuthResponse, keys: { authKey: string; wrapKey
   const previous = get().account;
   if (previous && previous.userId !== res.user.id) await idb.del(cacheKey(previous.userId));
   saveTrust(res.user.email, res.trustToken);
-  await finishSignIn(accountFromAuth(res), vaultKey, keys.authKey);
+  await finishSignIn(accountFromAuth(res), vaultKey, keys.authKey, keys.wrapKey);
 }
 
 export async function submitOtp(code: string, trust: boolean) {
@@ -365,7 +373,37 @@ export async function unlock(password: string) {
     }
   }
   setToken(acc.token);
-  await finishSignIn(acc, vaultKey, keys.authKey);
+  await finishSignIn(acc, vaultKey, keys.authKey, keys.wrapKey);
+}
+
+/**
+ * What opens this vault without the master password, for the phone to keep behind a fingerprint or
+ * face. Without the password it works only in a vault that was opened with it, and is null otherwise.
+ */
+export async function sessionKeys(password?: string): Promise<string | null> {
+  const { account } = get();
+  const typed = password === undefined ? null : (await verifyMaster(password)).keys;
+  const authKey = typed?.authKey ?? authKeyMem;
+  const wrapKey = typed?.wrapKey ?? wrapKeyMem;
+  if (!account || !authKey || !wrapKey) return null;
+  const raw = await unwrapVaultKeyBytes(wrapKey, account.protectedKey);
+  try {
+    return `${b64(raw)}.${authKey}`;
+  } finally {
+    raw.fill(0);
+  }
+}
+
+/** Opens the vault with what sessionKeys() returned earlier for this same account. */
+export async function unlockWithKeys(saved: string) {
+  const acc = get().account;
+  if (!acc) throw new AppError('generic');
+  const [key, authKey] = saved.split('.');
+  const raw = unb64(key);
+  const vaultKey = await importVaultKey(raw);
+  raw.fill(0);
+  setToken(acc.token);
+  await finishSignIn(acc, vaultKey, authKey, null);
 }
 
 export async function recover(email: string, code: string, newPassword: string) {
@@ -377,7 +415,7 @@ export async function recover(email: string, code: string, newPassword: string) 
     const protectedKey = await rewrapVaultKey(recovery.wrapKey, recoveryKey, keys.wrapKey);
     const res = await api.recoverFinish({ email, recoveryAuthKey: recovery.authKey, kdf, authKey: keys.authKey, protectedKey });
     const vaultKey = await openVaultKey(keys.wrapKey, res.protectedKey);
-    await finishSignIn(accountFromAuth(res), vaultKey, keys.authKey);
+    await finishSignIn(accountFromAuth(res), vaultKey, keys.authKey, keys.wrapKey);
   } catch (e) {
     throw toAppError(e);
   }
@@ -385,6 +423,7 @@ export async function recover(email: string, code: string, newPassword: string) 
 
 export function lock() {
   authKeyMem = null;
+  wrapKeyMem = null;
   rawRecords = [];
   set({
     phase: get().account ? 'locked' : 'auth',
@@ -394,7 +433,14 @@ export function lock() {
     settings: { revision: 0, data: defaultSettings() },
     recoveryCode: null,
     family: [],
+    lockedByHand: false,
   });
+}
+
+/** The Lock button. */
+export function lockByHand() {
+  lock();
+  set({ lockedByHand: true });
 }
 
 async function clearLocal(notice: string | null) {
@@ -684,6 +730,7 @@ export async function changeMasterPassword(current: string, next: string) {
     const protectedKey = await rewrapVaultKey(keys.wrapKey, acc.protectedKey, nextKeys.wrapKey);
     await authed(() => api.changePassword({ authKey: keys.authKey, newAuthKey: nextKeys.authKey, kdf, protectedKey }));
     authKeyMem = nextKeys.authKey;
+    wrapKeyMem = nextKeys.wrapKey;
     persistAccount({ ...get().account!, kdf, protectedKey });
   } catch (e) {
     throw toAppError(e);

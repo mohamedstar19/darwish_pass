@@ -20,7 +20,7 @@ import {
 import { useT, type TKey } from '../i18n';
 import { usePrefs } from '../state/prefs';
 import { useUi, type Filter, type View } from '../state/ui';
-import { lock, sync, useVault } from '../state/vault';
+import { lock, lockByHand, sync, useVault } from '../state/vault';
 import { ITEM_TYPES, type ItemType } from '../types';
 import { IconButton, Modal } from '../components/ui';
 import { VaultList, canGroup } from './VaultList';
@@ -191,7 +191,7 @@ function Sidebar() {
           </span>
           {syncing && <span className="muted">{t('syncing')}</span>}
         </div>
-        <button type="button" className="lock-btn" onClick={lock}>
+        <button type="button" className="lock-btn" onClick={lockByHand}>
           <LockKeyhole size={17} />
           <span>{t('lock')}</span>
         </button>
@@ -224,7 +224,7 @@ function BottomNav() {
           <span>{tab.label}</span>
         </button>
       ))}
-      <button type="button" onClick={lock}>
+      <button type="button" onClick={lockByHand}>
         <LockKeyhole size={20} />
         <span>{t('lock')}</span>
       </button>

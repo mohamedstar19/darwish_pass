@@ -1,6 +1,7 @@
-/** Start-up for the Android app: server address, autofill copy, save requests from other apps. */
+/** Start-up for the Android app: server address, fingerprint unlock, autofill copy, save requests from other apps. */
 import { setBaseUrl, setDeviceName } from '../lib/api';
 import { patchItem, useVault } from '../state/vault';
+import { watchQuickUnlock } from './quick-unlock';
 import { Autofill, NATIVE_SERVER, autofillWanted, toAutofillEntry, useSaveRequests, type AutofillEntry } from './autofill';
 
 let lastSent = '';
@@ -43,6 +44,7 @@ export async function applyLinks() {
 export function initNativeApp() {
   setBaseUrl(NATIVE_SERVER);
   setDeviceName('Darwish Pass · Android');
+  watchQuickUnlock();
 
   void Autofill.addListener('saveRequest', async (r) => {
     if (!r?.password) return;

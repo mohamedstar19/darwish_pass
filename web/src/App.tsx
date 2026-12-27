@@ -10,6 +10,7 @@ import { ConfirmHost } from './components/ui';
 import { isNativeApp } from './native/autofill';
 import { settleAt } from './lib/address';
 import { SaveRequestHost } from './native/NativeViews';
+import { QuickUnlockOffer } from './native/QuickUnlockViews';
 import { MasterPromptHost } from './components/MasterPrompt';
 import { ShareViewer, isShareViewer } from './views/ShareViewer';
 import { AlertViewer, isAlertViewer } from './views/AlertViewer';
@@ -103,6 +104,7 @@ export function App() {
       {!otpPending && phase === 'locked' && <UnlockScreen />}
       {phase === 'unlocked' && <Shell />}
       {phase === 'unlocked' && isNativeApp() && <SaveRequestHost />}
+      {phase === 'unlocked' && isNativeApp() && <QuickUnlockOffer />}
       <Toasts />
       <ConfirmHost />
       <MasterPromptHost />

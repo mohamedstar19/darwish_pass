@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Download, Printer } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Download, Fingerprint, Printer } from 'lucide-react';
 import { useT, type TKey } from '../i18n';
 import { usePrefs } from '../state/prefs';
 import {
@@ -26,6 +26,7 @@ import { PrivacyLink } from '../components/PrivacyLink';
 import { CopyButton, StrengthMeter } from '../components/secret';
 import { atVault, vaultUrl } from '../lib/address';
 import { isNativeApp } from '../native/autofill';
+import { quickUnlock, quickUnlockOn } from '../native/quick-unlock';
 import { saveFile } from '../native/save-file';
 
 type Mode = 'login' | 'register' | 'recover' | 'find';
@@ -406,6 +407,8 @@ export function UnlockScreen() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<TKey | null>(null);
+  const [bio, setBio] = useState(() => isNativeApp() && quickUnlockOn());
+  const asking = useRef(false);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -421,6 +424,29 @@ export function UnlockScreen() {
     }
   }
 
+  async function openWithBio() {
+    if (asking.current) return;
+    asking.current = true;
+    setError(null);
+    try {
+      await quickUnlock({ title: t('bioPrompt'), cancel: t('bioUsePassword') });
+    } catch (err) {
+      setError(errorKey(err));
+      setBio(quickUnlockOn());
+    } finally {
+      asking.current = false;
+    }
+  }
+
+  // Asks by itself when the app opens or comes back, but not right after the Lock button.
+  useEffect(() => {
+    if (!bio) return;
+    const ask = () => document.visibilityState === 'visible' && void openWithBio();
+    if (!useVault.getState().lockedByHand) ask();
+    document.addEventListener('visibilitychange', ask);
+    return () => document.removeEventListener('visibilitychange', ask);
+  }, [bio]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div className="auth-page">
       <div className="auth-top">
@@ -435,19 +461,24 @@ export function UnlockScreen() {
           {account?.name && <strong>{account.name}</strong>}
           <span dir="ltr">{account?.email}</span>
         </div>
+        {bio && (
+          <Button tone="primary" icon={<Fingerprint size={20} />} className="btn-block" disabled={busy} onClick={() => void openWithBio()}>
+            {t('bioOpen')}
+          </Button>
+        )}
         <input type="email" autoComplete="username" value={account?.email ?? ''} readOnly hidden />
         <Field
-          label={t('masterPassword')}
+          label={t(bio ? 'bioOr' : 'masterPassword')}
           type="password"
           autoComplete="current-password"
-          autoFocus
+          autoFocus={!bio}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           dir="ltr"
         />
         {error && <Banner tone="danger">{t(error)}</Banner>}
         {busy && <p className="muted working">{t('working')}</p>}
-        <Button tone="primary" type="submit" busy={busy} className="btn-block" disabled={!password}>
+        <Button tone={bio ? 'plain' : 'primary'} type="submit" busy={busy} className="btn-block" disabled={!password}>
           {t('unlock')}
         </Button>
         <div className="auth-links">
